@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SciFact Claim Checker</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <h1>SciFact Claim Checker</h1>
+      <p class="lede">
+        Checks a scientific claim against 5,183 abstracts of biomedical papers
+        and shows which abstracts the answer is based on.
+      </p>
+    </header>
+
+    <main>
+      <form id="claim-form" novalidate>
+        <label for="claim">Claim to check</label>
+        <textarea
+          id="claim"
+          name="claim"
+          rows="3"
+          maxlength="1000"
+          placeholder="For example: ALDH1 expression is associated with poorer prognosis in breast cancer."
+        ></textarea>
+
+        <div class="examples">
+          <span class="examples-label">Examples:</span>
+          <button type="button" class="example">
+            ALDH1 expression is associated with poorer prognosis in breast cancer.
+          </button>
+          <button type="button" class="example">
+            ALDH1 expression is associated with better breast cancer outcomes.
+          </button>
+          <button type="button" class="example">
+            Who won the 2018 FIFA World Cup?
+          </button>
+        </div>
+
+        <button type="submit" id="submit" class="primary">Check claim</button>
+      </form>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <section id="result" hidden aria-labelledby="result-title">
+        <h2 id="result-title" class="visually-hidden">Result</h2>
+
+        <div id="verdict" class="verdict">
+          <p class="verdict-label">Verdict</p>
+          <p id="verdict-value" class="verdict-value"></p>
+          <p id="explanation" class="explanation"></p>
+          <p id="caution" class="caution" hidden>
+            The verdict comes from a small local language model and can be
+            wrong, especially for contradictions. Read the cited abstract
+            before relying on it.
+          </p>
+        </div>
+
+        <h2 id="sources-title">Abstracts found</h2>
+        <p id="sources-note" class="note"></p>
+        <ol id="sources" class="sources"></ol>
+
+        <details class="pipeline">
+          <summary>How this answer was produced</summary>
+          <dl id="pipeline"></dl>
+        </details>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Educational project. Everything runs locally: PostgreSQL with pgvector
+        for search, Ollama for embeddings and the language model. Not medical
+        advice.
+      </p>
+    </footer>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

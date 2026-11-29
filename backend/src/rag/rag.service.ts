@@ -15,6 +15,7 @@ import {
 } from './rag.prompt.js';
 import {
   deriveVerdict,
+  explainVerdict,
   isCited,
   judgeSources,
   type Verdict,
@@ -147,7 +148,7 @@ export class RagService {
     return {
       ...base,
       verdict,
-      explanation: judgment.explanation,
+      explanation: explainVerdict(verdict, judged),
       sources: context.sources.map((source, index) => ({
         ref: source.ref,
         docId: source.docId,

@@ -342,7 +342,9 @@ not reliably compare the direction of a finding with the direction of the
 claim. That is a limit of a 3B-parameter model more than of the prompt.
 
 **These are 19 train claims, not an evaluation.** The independent evaluation
-of verdicts on dev claims has not been run yet.
+of verdicts on dev claims was not run: after the second restart described
+below, long model runs were stopped. The accuracy of the verdicts is therefore
+unknown, and nothing in this file should be read as a measurement of it.
 
 ### Machine stability
 
@@ -352,3 +354,29 @@ work: once while re-embedding the corpus and once during the second prompt
 trial. Shortly before the second restart the GPU was at 81 °C and available
 RAM was about 0.6 GB. The cause is not established. No project data was lost
 either time; long GPU runs were stopped after the second restart.
+
+## Stage 6 — web UI (2026-11-29)
+
+The page in `frontend/` was opened at `http://localhost:3000` and used with
+the real models, three requests in total:
+
+| Claim entered | What the page showed |
+|---|---|
+| "Who won the 2018 FIFA World Cup?" | "Not enough information"; "No abstract reached the similarity threshold of 0.7; the closest one scored 0.549"; the model was not called |
+| "ALDH1 expression is associated with better breast cancer outcomes." | "Contradicted"; document 45638119 at similarity 0.867 marked "Contradicts the claim" and "Evidence for the verdict"; two more abstracts (0.716, 0.704) marked "Related, but not evidence" |
+| "ALDH1 expression is associated with poorer prognosis in breast cancer." | "Supported"; document 45638119 at similarity 0.872 marked as evidence; 1,293 prompt tokens, 140 answer tokens, 4.5 s in total |
+
+SciFact labels document 45638119 as contradicting the first of the two ALDH1
+claims and supporting the second, so both verdicts and both citations are
+correct. Two hand-picked examples are a demonstration, not a measurement.
+
+A defect found here and fixed: for the "better outcomes" claim the model's own
+explanation read "the abstracts do not provide evidence for or against the
+claim" while it had labelled the first abstract `CONTRADICTS`. The explanation
+shown to the user is now assembled in code from the labels.
+
+| Check | Result |
+|---|---|
+| `npm test` | 46 tests in 6 files passed |
+| `npm run test:e2e` | 18 tests in 2 files passed, including "GET / serves the web page" and request validation |
+| Browser console during the three requests | No errors |

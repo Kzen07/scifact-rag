@@ -38,7 +38,8 @@ export function selectContext(
       selection.belowThreshold++;
       continue;
     }
-    if (selection.sources.length >= options.maxSources) break;
+    // Full: keep going only to count how many candidates miss the threshold.
+    if (selection.sources.length >= options.maxSources) continue;
     if (candidate.tokenCount > remaining) {
       selection.overBudget++;
       continue;

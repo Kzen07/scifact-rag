@@ -9,7 +9,9 @@ the embedding model and the LLM in [Ollama](https://ollama.com).
 
 > Practical task for EPAM Tech Orda, Module 3 "Retrieval-Augmented Generation".
 >
-> **Demo video:** _to be added when the system is complete._
+> **Demo video:** _link to be added after recording_ (script: [docs/demo-video-script.md](docs/demo-video-script.md)).
+
+![The web page showing a verdict, the cited abstract, its original id and similarity](docs/ui.jpg)
 
 ## Status
 
@@ -22,9 +24,9 @@ The project is built in stages. This table is updated as each stage is verified.
 | 2 | Dataset downloaded, described, split into corpus and evaluation data | Done |
 | 3 | Embeddings client and idempotent indexing CLI | Done |
 | 4 | Vector search and retrieval evaluation (Recall@K, MRR) | Done |
-| 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Done; verdict quality on dev not yet evaluated |
-| 6 | Web UI and Swagger | Planned |
-| 7 | Final documentation and demo video | Planned |
+| 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Done |
+| 6 | Web UI | Done |
+| 7 | Final documentation and demo video | Documentation done; video to be recorded |
 
 Measured results of every completed stage are in
 [docs/measurements.md](docs/measurements.md).
@@ -225,8 +227,18 @@ Decisions behind this:
   a small model to see support that is not there. On train claims, going from
   5 to 3 abstracts together with a stricter prompt raised correct verdicts from
   30% to 53% of the sample (see docs/measurements.md).
+- **The explanation is assembled in code.** The model also writes a sentence
+  of its own, but in testing it contradicted the model's own labels ("no
+  evidence either way" next to a `CONTRADICTS` judgment). The sentence shown
+  to the user is built from the judgments, so it always matches the verdict
+  and the citations.
 - **A failing model is a 503, not a 500.** A model that is down or returns an
   unusable answer is reported as "service unavailable" with the reason.
+
+The same check is available in the browser at <http://localhost:3000>: the
+page in [frontend/](frontend/) shows the verdict, every abstract that was
+shown to the model with its original id and similarity, which of them are the
+evidence, and how the answer was produced.
 
 ## Evaluation
 
@@ -234,17 +246,28 @@ Decisions behind this:
 |---|---|---|
 | Retrieval, Recall@5 / Recall@10 / MRR | dev, 188 claims with evidence | 0.925 / 0.963 / 0.819 |
 | Retrieval, Recall@5 / Recall@10 / MRR | train, 505 claims with evidence | 0.943 / 0.969 / 0.872 |
-| Verdicts, prompt development sample | train, 19 claims | 10 correct (53%) |
-| Verdicts, independent evaluation | dev | not run yet |
+| Verdicts (LLM) | dev | **Not evaluated** |
+
+**What was evaluated.** Retrieval, completely: every claim of both splits, with
+the threshold chosen on train and the dev numbers used for no decision.
+
+**What was not evaluated.** The quality of the verdicts. The evaluation script
+exists (`npm run eval:rag`), but the run on dev claims was never made: the
+development laptop restarted twice under sustained GPU load and long model
+runs were stopped. The only numbers about verdicts come from prompt
+development on train claims: 7 of 23 correct with the first prompt, and 10 of
+19 with the second one in a run that was interrupted before it finished. They
+show how the prompt was improved and where the model fails (it takes most
+contradictions for support). They are a development sample of a few dozen
+train claims, **not an evaluation**, and say nothing reliable about accuracy.
 
 ```bash
 npm run eval:retrieval -- --split dev                 # about 40 seconds
-npm run eval:rag -- --split dev --per-class 20        # about 6 minutes of GPU time
+npm run eval:rag -- --split dev --per-class 20        # about 6 minutes of GPU time, resumable
 ```
 
-The similarity threshold and the prompt were tuned on train claims only; dev is
-kept for the independent result. Details and raw output:
-[docs/measurements.md](docs/measurements.md), [docs/eval/](docs/eval/).
+Details and raw output: [docs/measurements.md](docs/measurements.md),
+[docs/eval/](docs/eval/).
 
 ## Dataset
 
@@ -296,7 +319,7 @@ Database schema ([backend/src/database/schema.ts](backend/src/database/schema.ts
 │   ├── test/              tests that need the real database
 │   ├── drizzle/           SQL migrations
 │   └── scripts/           dataset download
-├── frontend/              web UI (stage 6)
+├── frontend/              the web page, served by the backend (no build step)
 ├── data/
 │   ├── corpus/            the knowledge base that gets indexed
 │   └── eval/              labelled claims, used only for evaluation
@@ -326,6 +349,8 @@ npm run corpus:index          # embeds and stores the corpus (about 2 minutes)
 npm run start                 # http://localhost:3000
 ```
 
+Open <http://localhost:3000> and enter a claim, or click one of the examples.
+
 Check that it is up:
 
 ```bash
@@ -345,11 +370,15 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 
 ## Limitations
 
-- **Small local LLM.** Retrieval finds the right abstract (Recall@5 0.93 on
-  dev), but the 3B-parameter model often misreads it: in the train sample it
-  recognised support well and took most contradictions for support. Treat a
-  verdict as a pointer to the cited abstract, not as a conclusion. A stronger
-  model is a change of three environment variables.
+- **The verdicts of the local LLM are unreliable and unmeasured.** Retrieval
+  finds the right abstract (Recall@5 0.93 on dev), but a 3B-parameter model
+  often misreads it. During prompt development it recognised support well and
+  took most contradictions for support. Its accuracy on the dev split was not
+  measured (see Evaluation). Treat a verdict as a pointer to the cited
+  abstract, not as a conclusion. A stronger model is a change of three
+  environment variables: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`.
+- **The model's own explanations cannot be trusted** either, which is why the
+  explanation shown to the user is built from its per-abstract labels.
 - **The threshold blocks a few answerable claims.** At 0.70 about 2% of the
   evidence abstracts on dev fall below it.
 - **4 GB of VRAM** limits the LLM to ~3–4B parameters and its context to 4,096
@@ -357,7 +386,8 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 - **Cold start.** Ollama unloads a model after 5 idle minutes; the first
   request afterwards takes tens of seconds.
 - **Hardware.** The development laptop restarted twice under sustained GPU
-  load, so the verdict evaluation was run on small samples only.
+  load. The cause was not established; the verdict evaluation was not run
+  because of it.
 - **English, biomedical abstracts only.** The corpus is fixed; the system
   cannot verify claims outside it and is expected to say so.
 - **Abstracts, not full papers.** Evidence that appears only in a paper's body
@@ -368,15 +398,15 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 
 | # | Requirement | Artifact | State |
 |---|---|---|---|
-| 1 | Project description in `.md` | this file | In progress (video link pending) |
+| 1 | Project description in `.md` | this file | Done; the video link is added after recording |
 | 2 | Source data for the dataset | [data/](data/), [data/README.md](data/README.md) | Done |
 | 3 | Local database with vector search | [docker-compose.yml](docker-compose.yml), [backend/drizzle/](backend/drizzle/) | Done |
 | 4 | Embeddings client | [backend/src/embeddings/](backend/src/embeddings/) | Done |
 | 5 | Script that fills the database | [backend/src/indexing/](backend/src/indexing/), [backend/src/cli/index-corpus.ts](backend/src/cli/index-corpus.ts) | Done (5,183 documents indexed) |
 | 6 | LLM client | [backend/src/llm/](backend/src/llm/) | Done |
-| 7 | UI | [frontend/](frontend/) | Planned |
-| 8 | RAG pipeline joined end to end | [backend/src/rag/](backend/src/rag/), [backend/src/retrieval/](backend/src/retrieval/) | Done through the HTTP API; the UI is pending |
-| 9 | Demo video | — | Planned |
+| 7 | UI | [frontend/](frontend/), served at `http://localhost:3000` | Done |
+| 8 | RAG pipeline joined end to end | [backend/src/rag/](backend/src/rag/), [backend/src/retrieval/](backend/src/retrieval/) | Done: UI → query embedding → vector search → claim and abstracts in one prompt → answer in the UI |
+| 9 | Demo video | [docs/demo-video-script.md](docs/demo-video-script.md) | Script ready; to be recorded by the author |
 
 ## Data license
 

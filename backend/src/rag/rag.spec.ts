@@ -8,7 +8,7 @@ import type {
 import { selectContext } from './rag.context.js';
 import { contextTokenBudget, type Judgment } from './rag.prompt.js';
 import { RagService } from './rag.service.js';
-import { deriveVerdict, judgeSources } from './rag.verdict.js';
+import { deriveVerdict, explainVerdict, judgeSources } from './rag.verdict.js';
 
 const chunk = (
   docId: string,
@@ -138,6 +138,9 @@ describe('judgeSources and deriveVerdict', () => {
     ]);
 
     expect(deriveVerdict(judged)).toBe('CONTRADICT');
+    expect(explainVerdict('CONTRADICT', judged)).toBe(
+      'Abstract [2] contradicts the claim: y. Abstract [3] was judged the other way; the abstract closest to the claim decides.',
+    );
   });
 });
 
@@ -198,6 +201,10 @@ describe('RagService', () => {
     const result = await service.check('A claim about genomes.');
 
     expect(result.verdict).toBe('SUPPORT');
+    // built from the judgments, not taken from the model's own sentence
+    expect(result.explanation).toBe(
+      'Abstracts [1], [3] support the claim: states the claim.',
+    );
     expect(result.sources.filter((s) => s.cited).map((s) => s.docId)).toEqual([
       '14717500',
       '555',
@@ -235,6 +242,9 @@ describe('RagService', () => {
     expect(result.verdict).toBe('NOT_ENOUGH_INFO');
     expect(result.sources).toHaveLength(2);
     expect(result.sources.some((s) => s.cited)).toBe(false);
+    expect(result.explanation).toBe(
+      'No abstract shown to the model supports or contradicts the claim (2 checked).',
+    );
   });
 
   it('fails with a provider error when the LLM answer is not the expected JSON', async () => {

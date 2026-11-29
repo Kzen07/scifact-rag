@@ -54,3 +54,47 @@ export function isCited(relation: Relation, verdict: Verdict): boolean {
     (verdict === 'CONTRADICT' && relation === 'CONTRADICTS')
   );
 }
+
+/**
+ * The sentence shown to the user, built from the judgments.
+ *
+ * The model also writes an explanation, but a small model's free text often
+ * disagrees with its own per-abstract labels ("no evidence either way" next to
+ * a CONTRADICTS label). A sentence assembled here always matches the verdict
+ * and the citations.
+ */
+export function explainVerdict(
+  verdict: Verdict,
+  judged: JudgedSource[],
+): string {
+  if (verdict === 'NOT_ENOUGH_INFO') {
+    return `No abstract shown to the model supports or contradicts the claim (${judged.length} checked).`;
+  }
+
+  /** "Abstract [1]" or "Abstracts [1], [3]". */
+  const name = (sources: JudgedSource[]) =>
+    (sources.length === 1 ? 'Abstract ' : 'Abstracts ') +
+    sources.map((source) => `[${source.ref}]`).join(', ');
+
+  const cited = judged.filter((source) => isCited(source.relation, verdict));
+  const verb =
+    (verdict === 'SUPPORT' ? 'support' : 'contradict') +
+    (cited.length === 1 ? 's' : '');
+  const finding = cited[0].finding.trim().replace(/\.$/, '');
+
+  const opposite = judged.filter(
+    (source) =>
+      source.relation !== 'NOT_ENOUGH_INFO' &&
+      !isCited(source.relation, verdict),
+  );
+  const conflict =
+    opposite.length > 0
+      ? ` ${name(opposite)} ${opposite.length === 1 ? 'was' : 'were'} judged the other way; the abstract closest to the claim decides.`
+      : '';
+
+  return (
+    `${name(cited)} ${verb} the claim` +
+    (finding && finding.toLowerCase() !== 'none' ? `: ${finding}.` : '.') +
+    conflict
+  );
+}
