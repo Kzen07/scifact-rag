@@ -21,8 +21,8 @@ The project is built in stages. This table is updated as each stage is verified.
 | 1 | Project skeleton: backend, database, migrations, health checks | Done |
 | 2 | Dataset downloaded, described, split into corpus and evaluation data | Done |
 | 3 | Embeddings client and idempotent indexing CLI | Done |
-| 4 | Vector search and retrieval evaluation (Recall@K, MRR) | Planned |
-| 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Planned |
+| 4 | Vector search and retrieval evaluation (Recall@K, MRR) | Done |
+| 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Done; verdict quality on dev not yet evaluated |
 | 6 | Web UI and Swagger | Planned |
 | 7 | Final documentation and demo video | Planned |
 
@@ -164,6 +164,88 @@ Known limitation: a change of the chunking rules or of the task prefix is not
 detected automatically, because neither is part of the content hash. After
 such a change run the indexer with `--force`.
 
+## Checking a claim
+
+```bash
+curl -X POST http://localhost:3000/api/check \
+  -H "content-type: application/json" \
+  -d '{"claim": "ALDH1 expression is associated with better breast cancer outcomes."}'
+```
+
+```json
+{
+  "verdict": "CONTRADICT",
+  "explanation": "...",
+  "sources": [
+    { "ref": 1, "docId": "45638119", "similarity": 0.867, "relation": "CONTRADICTS",
+      "finding": "ALDH1 is associated with poor clinical outcome", "cited": true, "title": "...", "text": "..." },
+    { "ref": 2, "docId": "878526", "similarity": 0.716, "relation": "NOT_ENOUGH_INFO", "cited": false, "...": "..." }
+  ],
+  "retrieval": { "candidates": 10, "belowThreshold": 7, "minSimilarity": 0.7, "topSimilarity": 0.867 },
+  "llm": { "model": "llama3.2:3b", "promptTokens": 1160, "completionTokens": 228 },
+  "timingsMs": { "retrieval": 85, "llm": 20490, "total": 20576 }
+}
+```
+
+This is a real response, shortened. The 20 seconds include loading the model
+after an idle period; a warm request takes about 5 seconds.
+
+What happens between the request and the answer:
+
+1. **Retrieve.** The claim is embedded and the 10 nearest chunks are fetched.
+2. **Filter.** Chunks below the similarity threshold (0.70, calibrated on the
+   train claims) are dropped. If none is left the answer is
+   `NOT_ENOUGH_INFO` and the LLM is not called at all.
+3. **Pack.** The remaining chunks are added best first while they fit the token
+   budget: the model's context window minus the room reserved for the answer,
+   the instructions and the claim. At most 3 abstracts are used.
+4. **Judge.** The LLM sees the claim and the numbered abstracts in one prompt
+   and judges **each abstract separately**: `SUPPORTS`, `CONTRADICTS` or
+   `NOT_ENOUGH_INFO`, naming the finding first. The answer is constrained to a
+   JSON schema, so it cannot be malformed.
+5. **Decide.** The verdict is derived in code from those judgments, and the
+   abstracts behind it become the citations.
+
+Decisions behind this:
+
+- **Similarity and agreement are reported separately.** `similarity` says how
+  close an abstract is to the claim; `relation` says what it concludes. An
+  abstract that refutes a claim is as similar to it as one that confirms it,
+  and the evaluation shows that claims with no evidence at all still find
+  abstracts at 0.77 similarity. The threshold only keeps unrelated questions
+  out; whether a claim is supported is decided by reading.
+- **Citations cannot be invented.** The model refers to abstracts only by
+  their number in the prompt. The mapping back to the paper's original id is
+  done in code; a number that was not in the prompt is ignored, and an abstract
+  the model skipped counts as `NOT_ENOUGH_INFO`.
+- **One judgment per abstract instead of one overall verdict.** It is a
+  simpler question for a small model, and it makes every answer inspectable:
+  the response shows what the model concluded about each source.
+- **Few abstracts per prompt.** Each additional abstract is another chance for
+  a small model to see support that is not there. On train claims, going from
+  5 to 3 abstracts together with a stricter prompt raised correct verdicts from
+  30% to 53% of the sample (see docs/measurements.md).
+- **A failing model is a 503, not a 500.** A model that is down or returns an
+  unusable answer is reported as "service unavailable" with the reason.
+
+## Evaluation
+
+| What | Split | Result |
+|---|---|---|
+| Retrieval, Recall@5 / Recall@10 / MRR | dev, 188 claims with evidence | 0.925 / 0.963 / 0.819 |
+| Retrieval, Recall@5 / Recall@10 / MRR | train, 505 claims with evidence | 0.943 / 0.969 / 0.872 |
+| Verdicts, prompt development sample | train, 19 claims | 10 correct (53%) |
+| Verdicts, independent evaluation | dev | not run yet |
+
+```bash
+npm run eval:retrieval -- --split dev                 # about 40 seconds
+npm run eval:rag -- --split dev --per-class 20        # about 6 minutes of GPU time
+```
+
+The similarity threshold and the prompt were tuned on train claims only; dev is
+kept for the independent result. Details and raw output:
+[docs/measurements.md](docs/measurements.md), [docs/eval/](docs/eval/).
+
 ## Dataset
 
 [SciFact](https://github.com/allenai/scifact): 5,183 abstracts of biomedical
@@ -204,7 +286,12 @@ Database schema ([backend/src/database/schema.ts](backend/src/database/schema.ts
 │   ├── src/database/      Drizzle schema and database module
 │   ├── src/embeddings/    client for the embedding model
 │   ├── src/indexing/      source reader, chunker, planner, repository, service
-│   ├── src/cli/           command-line entry point of the indexer
+│   ├── src/retrieval/     vector search
+│   ├── src/llm/           client for the chat model
+│   ├── src/rag/           context selection, prompt, verdict, HTTP endpoint
+│   ├── src/evaluation/    reading the labelled claims, metrics
+│   ├── src/providers/     shared HTTP helper for OpenAI-compatible APIs
+│   ├── src/cli/           command-line entry points: indexer and evaluations
 │   ├── src/health/        liveness and readiness routes
 │   ├── test/              tests that need the real database
 │   ├── drizzle/           SQL migrations
@@ -213,7 +300,7 @@ Database schema ([backend/src/database/schema.ts](backend/src/database/schema.ts
 ├── data/
 │   ├── corpus/            the knowledge base that gets indexed
 │   └── eval/              labelled claims, used only for evaluation
-├── docs/                  measured results
+├── docs/                  measured results, raw evaluation output in docs/eval/
 ├── docker-compose.yml     PostgreSQL + pgvector
 └── .env.example
 ```
@@ -258,13 +345,19 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 
 ## Limitations
 
-- **Small local LLM.** A 3B-parameter model is weaker than hosted models at
-  judging support versus contradiction and at following a strict output format.
-  Retrieval quality does not depend on it; verdict quality does.
+- **Small local LLM.** Retrieval finds the right abstract (Recall@5 0.93 on
+  dev), but the 3B-parameter model often misreads it: in the train sample it
+  recognised support well and took most contradictions for support. Treat a
+  verdict as a pointer to the cited abstract, not as a conclusion. A stronger
+  model is a change of three environment variables.
+- **The threshold blocks a few answerable claims.** At 0.70 about 2% of the
+  evidence abstracts on dev fall below it.
 - **4 GB of VRAM** limits the LLM to ~3–4B parameters and its context to 4,096
   tokens.
 - **Cold start.** Ollama unloads a model after 5 idle minutes; the first
   request afterwards takes tens of seconds.
+- **Hardware.** The development laptop restarted twice under sustained GPU
+  load, so the verdict evaluation was run on small samples only.
 - **English, biomedical abstracts only.** The corpus is fixed; the system
   cannot verify claims outside it and is expected to say so.
 - **Abstracts, not full papers.** Evidence that appears only in a paper's body
@@ -280,9 +373,9 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 | 3 | Local database with vector search | [docker-compose.yml](docker-compose.yml), [backend/drizzle/](backend/drizzle/) | Done |
 | 4 | Embeddings client | [backend/src/embeddings/](backend/src/embeddings/) | Done |
 | 5 | Script that fills the database | [backend/src/indexing/](backend/src/indexing/), [backend/src/cli/index-corpus.ts](backend/src/cli/index-corpus.ts) | Done (5,183 documents indexed) |
-| 6 | LLM client | — | Planned (model verified, see measurements) |
+| 6 | LLM client | [backend/src/llm/](backend/src/llm/) | Done |
 | 7 | UI | [frontend/](frontend/) | Planned |
-| 8 | RAG pipeline joined end to end | — | Planned |
+| 8 | RAG pipeline joined end to end | [backend/src/rag/](backend/src/rag/), [backend/src/retrieval/](backend/src/retrieval/) | Done through the HTTP API; the UI is pending |
 | 9 | Demo video | — | Planned |
 
 ## Data license

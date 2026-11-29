@@ -215,3 +215,140 @@ nearest chunks were fetched with pgvector's cosine distance operator.
 One exact-search query over all 5,186 vectors, including the join to
 `documents`, took 35–90 ms. The proper retrieval evaluation on all 300 dev
 claims (Recall@K, MRR) is stage 4.
+
+## Stage 4 — retrieval evaluation (2026-11-29)
+
+`npm run eval:retrieval -- --split <train|dev>`. Every claim is embedded with
+the query prefix, the 20 nearest chunks are fetched, and the documents are
+compared with the abstracts SciFact marks as evidence. Only claims that have
+evidence count towards the retrieval metrics. Raw output:
+[eval/retrieval-train.json](eval/retrieval-train.json),
+[eval/retrieval-dev.json](eval/retrieval-dev.json).
+
+| Metric | train (505 claims with evidence) | dev (188 claims with evidence) |
+|---|---|---|
+| Recall@1 | 0.778 | 0.710 |
+| Recall@3 | 0.909 | 0.860 |
+| Recall@5 | 0.943 | 0.925 |
+| Recall@10 | 0.969 | 0.963 |
+| Recall@20 | 0.980 | 0.977 |
+| MRR | 0.872 | 0.819 |
+| Run time | 110 s for 809 claims | 40 s for 300 claims |
+
+The train split was used to choose the threshold below; **dev is the
+independent result** and was not used for any decision.
+
+### Similarity is not agreement
+
+| Top-1 cosine similarity | train median | dev median |
+|---|---|---|
+| Claims that have evidence in the corpus | 0.827 | 0.827 |
+| Claims that have **no** evidence in the corpus | 0.779 | 0.774 |
+
+A claim with no evidence is still about a topic the corpus covers, so its
+nearest abstract is almost as close as for a claim that can be proven. A
+similarity threshold therefore cannot tell "supported" from "not enough
+information"; only reading the abstract can. The threshold has a narrower job:
+keeping clearly unrelated questions away from the LLM.
+
+### Calibrating the threshold on train
+
+Eight hand-written off-topic queries (football, cooking, programming, history)
+scored between 0.549 and 0.669 against their nearest abstract.
+
+| Threshold | Evidence abstracts kept (train) | Off-topic queries blocked | No-evidence claims blocked (train) |
+|---|---|---|---|
+| 0.60 | 97.7% | 3 of 8 | 0% |
+| 0.65 | 97.7% | 6 of 8 | 0% |
+| **0.70** | **97.2%** | **8 of 8** | **4.9%** |
+| 0.75 | 92.9% | 8 of 8 | 25.0% |
+
+97.7% is the ceiling here: the remaining evidence abstracts were not among the
+20 nearest at all. **0.70 was chosen**: it blocks every off-topic query at a
+cost of 0.5 points of evidence.
+
+On dev the same threshold keeps 94.7% of the evidence abstracts against a
+ceiling of 96.7%, a loss of 1.9 points, larger than on train. One visible
+case: the dev claim "1/2000 in UK have abnormal PrP positivity" finds its
+evidence abstract at rank 1 with similarity 0.6996 and is blocked. The
+threshold was not adjusted after seeing this; 0.65 would be the choice for
+someone who prefers an extra LLM call over a missed answer
+(`RETRIEVAL_MIN_SIMILARITY`).
+
+## Stage 5 — LLM client and RAG pipeline (2026-11-29)
+
+### The local LLM, measured
+
+| Measurement (`llama3.2:3b`) | Result |
+|---|---|
+| Schema-constrained JSON (`response_format: json_schema`) | Supported by Ollama's OpenAI-compatible API |
+| Characters per token, 24 abstracts | min 4.03 · median 4.65 · max 5.74 |
+| Chat template overhead | 25 tokens |
+| 2,123 prompt tokens + 165 answer tokens, warm | 6.3 s |
+| Available RAM with the model loaded | about 0.8 GB of 13.9 GB |
+
+The LLM tokenizer is more economical than the 3.4 characters per token used
+for the stored `token_count`, so those estimates are an upper bound for the
+LLM as well and the context can be packed with them directly.
+
+### End-to-end through HTTP
+
+`POST /api/check` on the running application, real models:
+
+| Request | Result |
+|---|---|
+| "ALDH1 expression is associated with better breast cancer outcomes." | `CONTRADICT`, citing document 45638119 ("ALDH1 is associated with poor clinical outcome"), which is the abstract SciFact labels as contradicting this claim. 3 abstracts in the prompt, 7 candidates below the threshold, 1,160 prompt tokens |
+| "Who won the 2018 FIFA World Cup?" | `NOT_ENOUGH_INFO` in 69 ms, LLM not called (top similarity 0.549) |
+| "1/2000 in UK have abnormal PrP positivity." | `NOT_ENOUGH_INFO`, LLM not called: the threshold case described above |
+| `{"claim": "short"}` | `400`, "claim: Too small: expected string to have >=10 characters" |
+
+### Prompt development on train claims
+
+The prompt was developed on a stratified sample of 24 train claims (8 per
+expected verdict); dev claims were not used.
+
+**Version 1** — five abstracts per prompt, short instructions
+([eval/prompt-trials/v1-summary.json](eval/prompt-trials/v1-summary.json)):
+
+| | Result |
+|---|---|
+| Evidence abstract present in the prompt | 15 of 15 claims that have one |
+| Correct verdicts | 7 of 23 (one answer was not valid JSON) |
+| Predicted `SUPPORT` | 22 of 23 |
+| Median time per claim | 9.9 s |
+
+Retrieval was not the problem. The model labelled almost any abstract on the
+same topic as supporting, often 3 to 5 of the 5 shown, and one false "supports"
+is enough to turn the verdict.
+
+**Version 2** — an explicit step-by-step procedure, the statement that most
+abstracts are not evidence, a worked example with a contradiction, three
+abstracts per prompt instead of five, and a JSON schema that allows exactly
+one judgment per abstract. The run was cut short by a machine restart after
+19 of 24 claims; each result is written as soon as it is ready, so those 19
+survived
+([eval/prompt-trials/v2-rows-interrupted.jsonl](eval/prompt-trials/v2-rows-interrupted.jsonl)):
+
+| Expected verdict | Claims | Correct | What the errors were |
+|---|---|---|---|
+| `SUPPORT` | 8 | 7 | 1 × not enough info |
+| `CONTRADICT` | 8 | 1 | 5 × support, 2 × not enough info |
+| `NOT_ENOUGH_INFO` | 3 | 2 | 1 × support |
+| Total | 19 | 10 (53%) | |
+
+Median time per claim fell to about 5.5 s. The model no longer supports
+everything, but it still reads a contradicting abstract as support: it does
+not reliably compare the direction of a finding with the direction of the
+claim. That is a limit of a 3B-parameter model more than of the prompt.
+
+**These are 19 train claims, not an evaluation.** The independent evaluation
+of verdicts on dev claims has not been run yet.
+
+### Machine stability
+
+The computer restarted without a clean shutdown twice on this day (Windows
+Kernel-Power event 41, no bug check recorded), both times during sustained GPU
+work: once while re-embedding the corpus and once during the second prompt
+trial. Shortly before the second restart the GPU was at 81 °C and available
+RAM was about 0.6 GB. The cause is not established. No project data was lost
+either time; long GPU runs were stopped after the second restart.
