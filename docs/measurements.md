@@ -380,3 +380,29 @@ shown to the user is now assembled in code from the labels.
 | `npm test` | 46 tests in 6 files passed |
 | `npm run test:e2e` | 18 tests in 2 files passed, including "GET / serves the web page" and request validation |
 | Browser console during the three requests | No errors |
+
+## Stage 7 — repository readiness (2026-11-29)
+
+The repository was cloned into an empty folder and the steps from the README
+were followed there, to check that nothing depends on files that exist only on
+the development machine.
+
+| Step in the fresh clone | Result |
+|---|---|
+| `git clone` | 83 tracked files, 8.7 MB |
+| `cp .env.example .env` | The defaults work without changes |
+| `npm ci` | Completed |
+| `npm run build` | Passed |
+| `npm test` | 46 tests passed |
+| `npm run test:e2e` | 18 tests passed |
+| `npm run db:migrate` | No changes, no errors |
+| `npm run corpus:index -- --dry-run` | 5,183 unchanged, 0 new: the committed corpus is exactly what is in the index |
+
+Not repeated in the clone, because they need the GPU: the full indexing run and
+requests that call the language model. Both were verified earlier on the
+working copy (stages 3 and 6).
+
+Checked before each commit: no `.env`, build output, dependencies or downloaded
+archives are tracked, and no file contains a key or token. The only credential
+in the repository is the default password of the local development database
+in `.env.example`.
