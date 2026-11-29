@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppConfigModule } from '../config/config.module.js';
-import { EmbeddingsError } from '../embeddings/embeddings.client.js';
+import { ProviderError } from '../providers/openai-compatible.js';
 import { IndexingModule } from '../indexing/indexing.module.js';
 import { IndexingService } from '../indexing/indexing.service.js';
 
@@ -93,7 +93,7 @@ try {
   console.error(
     `\nIndexing failed: ${error instanceof Error ? error.message : String(error)}`,
   );
-  if (error instanceof EmbeddingsError) {
+  if (error instanceof ProviderError) {
     console.error(
       'Batches written before the failure are saved. Run the command again to continue from there.',
     );

@@ -17,6 +17,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import type { IndexingService } from '../src/indexing/indexing.service.js';
+import type { RetrievalService } from '../src/retrieval/retrieval.service.js';
 
 const TEST_DATABASE = 'scifact_test';
 const DIMENSIONS = 768;
@@ -41,6 +42,11 @@ class FakeEmbeddings {
       return Promise.reject(new Error('model is down'));
     }
     return Promise.resolve(texts.map(vectorFor));
+  }
+
+  /** A query gets the same vector as a document with identical text. */
+  embedQuery(text: string): Promise<number[]> {
+    return Promise.resolve(vectorFor(text));
   }
 
   get embeddedTexts() {
@@ -72,6 +78,7 @@ describe('Indexing pipeline (real database, fake embeddings)', () => {
   let pool: pg.Pool;
   let moduleRef: TestingModule;
   let service: IndexingService;
+  let retrieval: RetrievalService;
   let workDir: string;
   const fake = new FakeEmbeddings();
 
@@ -145,14 +152,19 @@ describe('Indexing pipeline (real database, fake embeddings)', () => {
       await import('../src/indexing/indexing.service.js');
     const { EmbeddingsClient } =
       await import('../src/embeddings/embeddings.client.js');
+    const { RetrievalModule } =
+      await import('../src/retrieval/retrieval.module.js');
+    const { RetrievalService: Retrieval } =
+      await import('../src/retrieval/retrieval.service.js');
 
     moduleRef = await Test.createTestingModule({
-      imports: [AppConfigModule, IndexingModule],
+      imports: [AppConfigModule, IndexingModule, RetrievalModule],
     })
       .overrideProvider(EmbeddingsClient)
       .useValue(fake)
       .compile();
     service = moduleRef.get(Service);
+    retrieval = moduleRef.get(Retrieval);
 
     workDir = await mkdtemp(join(tmpdir(), 'scifact-indexing-'));
   });
@@ -373,6 +385,32 @@ describe('Indexing pipeline (real database, fake embeddings)', () => {
     expect(report.plan.new).toBe(2);
     expect(fake.calls).toHaveLength(0);
     expect(await documentRows()).toHaveLength(0);
+  });
+
+  it('retrieval: returns the nearest chunks first, with original ids and similarity', async () => {
+    await service.run({ file: await writeCorpus([line(1), line(2), line(3)]) });
+
+    // the fake gives identical text an identical vector, so this must be an exact match
+    const stored = 'Paper 2\nBackground of paper 2. Finding of paper 2.';
+    const hits = await retrieval.search(stored, 2);
+
+    expect(hits).toHaveLength(2);
+    expect(hits[0]).toMatchObject({
+      docId: '2',
+      title: 'Paper 2',
+      chunkIndex: 0,
+      content: stored,
+    });
+    expect(hits[0].similarity).toBeCloseTo(1, 5);
+    expect(hits[0].tokenCount).toBeGreaterThan(0);
+    expect(hits[1].similarity).toBeLessThan(hits[0].similarity);
+  });
+
+  it('retrieval: ignores chunks embedded with a different model', async () => {
+    await service.run({ file: await writeCorpus([line(1), line(2)]) });
+    fake.model = 'another-model'; // the stored vectors belong to fake-model
+
+    expect(await retrieval.search('anything at all', 5)).toEqual([]);
   });
 
   it('refuses limit together with prune', async () => {

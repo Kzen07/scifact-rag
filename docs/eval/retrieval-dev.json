@@ -1,0 +1,115 @@
+{
+  "split": "dev",
+  "claims": 300,
+  "claimsWithEvidence": 188,
+  "claimsWithoutEvidence": 112,
+  "searchDepth": 20,
+  "retrieval": {
+    "recallAtK": {
+      "1": 0.7097,
+      "3": 0.8601,
+      "5": 0.9246,
+      "10": 0.9633,
+      "20": 0.9766
+    },
+    "hitRateAtK": {
+      "1": 0.734,
+      "3": 0.883,
+      "5": 0.9415,
+      "10": 0.9734,
+      "20": 0.984
+    },
+    "mrr": 0.8188
+  },
+  "similarity": {
+    "goldAbstracts": {
+      "retrievedWithinDepth": 202,
+      "total": 209,
+      "p01": 0.689,
+      "p05": 0.748,
+      "median": 0.82
+    },
+    "top1WhenEvidenceExists": {
+      "p05": 0.751,
+      "median": 0.827
+    },
+    "top1WhenNoEvidenceExists": {
+      "p05": 0.68,
+      "median": 0.774
+    }
+  },
+  "thresholds": [
+    {
+      "threshold": 0.5,
+      "goldAbstractsKept": 0.9665,
+      "claimsWithoutEvidenceFiltered": 0,
+      "offTopicQueriesFiltered": "0/8"
+    },
+    {
+      "threshold": 0.55,
+      "goldAbstractsKept": 0.9665,
+      "claimsWithoutEvidenceFiltered": 0,
+      "offTopicQueriesFiltered": "1/8"
+    },
+    {
+      "threshold": 0.6,
+      "goldAbstractsKept": 0.9665,
+      "claimsWithoutEvidenceFiltered": 0,
+      "offTopicQueriesFiltered": "3/8"
+    },
+    {
+      "threshold": 0.65,
+      "goldAbstractsKept": 0.9665,
+      "claimsWithoutEvidenceFiltered": 0.0089,
+      "offTopicQueriesFiltered": "6/8"
+    },
+    {
+      "threshold": 0.7,
+      "goldAbstractsKept": 0.9474,
+      "claimsWithoutEvidenceFiltered": 0.1161,
+      "offTopicQueriesFiltered": "8/8"
+    },
+    {
+      "threshold": 0.75,
+      "goldAbstractsKept": 0.9139,
+      "claimsWithoutEvidenceFiltered": 0.2589,
+      "offTopicQueriesFiltered": "8/8"
+    }
+  ],
+  "configuredThreshold": 0.7,
+  "offTopic": [
+    {
+      "query": "Who won the 2018 FIFA World Cup?",
+      "top1Similarity": 0.549
+    },
+    {
+      "query": "How do I reset a PostgreSQL password?",
+      "top1Similarity": 0.575
+    },
+    {
+      "query": "What is the best recipe for pizza dough?",
+      "top1Similarity": 0.611
+    },
+    {
+      "query": "The Eiffel Tower is located in Berlin.",
+      "top1Similarity": 0.668
+    },
+    {
+      "query": "Bitcoin will reach one million dollars next year.",
+      "top1Similarity": 0.646
+    },
+    {
+      "query": "How to configure a SIP trunk in Asterisk?",
+      "top1Similarity": 0.559
+    },
+    {
+      "query": "The French Revolution began in 1789.",
+      "top1Similarity": 0.669
+    },
+    {
+      "query": "JavaScript closures capture variables by reference.",
+      "top1Similarity": 0.646
+    }
+  ],
+  "durationSeconds": 39.5
+}

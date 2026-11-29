@@ -1,7 +1,8 @@
 import type { ConfigService } from '@nestjs/config';
 import { envSchema, type Env } from '../config/env.js';
 import { EMBEDDING_DIMENSIONS } from '../database/schema.js';
-import { EmbeddingsClient, EmbeddingsError } from './embeddings.client.js';
+import { ProviderError } from '../providers/openai-compatible.js';
+import { EmbeddingsClient } from './embeddings.client.js';
 
 /** A client configured from the schema defaults plus the given overrides. */
 function createClient(overrides: Record<string, string> = {}) {
@@ -148,7 +149,7 @@ describe('EmbeddingsClient', () => {
 
     const failure = createClient().embedDocuments(['a']);
 
-    await expect(failure).rejects.toBeInstanceOf(EmbeddingsError);
+    await expect(failure).rejects.toBeInstanceOf(ProviderError);
     await expect(failure).rejects.toThrow(/size 1536.*vector\(768\)/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
