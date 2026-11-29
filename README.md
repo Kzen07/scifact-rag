@@ -9,7 +9,7 @@ the embedding model and the LLM in [Ollama](https://ollama.com).
 
 > Practical task for EPAM Tech Orda, Module 3 "Retrieval-Augmented Generation".
 >
-> **Demo video:** _link to be added after recording_ (script: [docs/demo-video-script.md](docs/demo-video-script.md)).
+> **Demo video (3.5 minutes):** <https://drive.google.com/file/d/1WGNBQXO6gQuAigsr7gPprqSKWOFivYpv/view?usp=sharing>
 
 ![The web page showing a verdict, the cited abstract, its original id and similarity](docs/ui.jpg)
 
@@ -26,7 +26,7 @@ The project is built in stages. This table is updated as each stage is verified.
 | 4 | Vector search and retrieval evaluation (Recall@K, MRR) | Done |
 | 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Done |
 | 6 | Web UI | Done |
-| 7 | Final documentation and demo video | Documentation done; video to be recorded |
+| 7 | Final documentation and demo video | Done |
 
 Measured results of every completed stage are in
 [docs/measurements.md](docs/measurements.md).
@@ -398,7 +398,7 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 
 | # | Requirement | Artifact | State |
 |---|---|---|---|
-| 1 | Project description in `.md` | this file | Done; the video link is added after recording |
+| 1 | Project description in `.md` | this file | Done |
 | 2 | Source data for the dataset | [data/](data/), [data/README.md](data/README.md) | Done |
 | 3 | Local database with vector search | [docker-compose.yml](docker-compose.yml), [backend/drizzle/](backend/drizzle/) | Done |
 | 4 | Embeddings client | [backend/src/embeddings/](backend/src/embeddings/) | Done |
@@ -406,7 +406,7 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 | 6 | LLM client | [backend/src/llm/](backend/src/llm/) | Done |
 | 7 | UI | [frontend/](frontend/), served at `http://localhost:3000` | Done |
 | 8 | RAG pipeline joined end to end | [backend/src/rag/](backend/src/rag/), [backend/src/retrieval/](backend/src/retrieval/) | Done: UI → query embedding → vector search → claim and abstracts in one prompt → answer in the UI |
-| 9 | Demo video | [docs/demo-video-script.md](docs/demo-video-script.md) | Script ready; to be recorded by the author |
+| 9 | Demo video | [recording](https://drive.google.com/file/d/1WGNBQXO6gQuAigsr7gPprqSKWOFivYpv/view?usp=sharing), [script](docs/demo-video-script.md) | Done |
 
 ## Data license
 
