@@ -1,0 +1,72 @@
+{
+  "source": {
+    "url": "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz",
+    "archiveBytes": 3115079,
+    "archiveSha256": "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be"
+  },
+  "corpus": {
+    "documents": 5183,
+    "uniqueDocIds": 5183,
+    "structuredAbstracts": 977,
+    "emptyAbstracts": 0,
+    "sentencesPerAbstract": {
+      "min": 3,
+      "median": 8,
+      "p95": 15,
+      "max": 367
+    },
+    "charactersPerDocument": {
+      "min": 221,
+      "median": 1428,
+      "p95": 2447,
+      "max": 10127
+    },
+    "estimatedTokensPerDocument": {
+      "note": "characters / 4, an estimate",
+      "min": 56,
+      "median": 357,
+      "p95": 612,
+      "max": 2532
+    },
+    "documentsOverEmbeddingWindow": {
+      "windowTokens": 2048,
+      "count": 2
+    }
+  },
+  "eval": {
+    "train": {
+      "claims": 809,
+      "withEvidence": 505,
+      "withoutEvidence": 304,
+      "claimDocumentPairs": {
+        "SUPPORT": 370,
+        "CONTRADICT": 194
+      },
+      "distinctEvidenceDocuments": 365,
+      "evidenceDocumentsPerClaim": {
+        "min": 1,
+        "median": 1,
+        "p95": 2,
+        "max": 4
+      },
+      "evidenceDocumentsMissingFromCorpus": 0
+    },
+    "dev": {
+      "claims": 300,
+      "withEvidence": 188,
+      "withoutEvidence": 112,
+      "claimDocumentPairs": {
+        "SUPPORT": 138,
+        "CONTRADICT": 71
+      },
+      "distinctEvidenceDocuments": 182,
+      "evidenceDocumentsPerClaim": {
+        "min": 1,
+        "median": 1,
+        "p95": 2,
+        "max": 5
+      },
+      "evidenceDocumentsMissingFromCorpus": 0
+    }
+  }
+}

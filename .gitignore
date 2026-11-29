@@ -1,0 +1,17 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+
+# secrets: only the example file is committed
+.env
+.env.*
+!.env.example
+
+# downloaded archive and its extracted copy (re-create with `npm run dataset:download`)
+data/raw/
+
+# agent tooling installed by the Nest CLI (re-create with `npx @nestjs/skills add --agent all`)
+.agents/
