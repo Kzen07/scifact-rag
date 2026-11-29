@@ -91,9 +91,12 @@ Computed by the download script, stored in `dataset-stats.json`.
 
 ## What the statistics mean for the design
 
-- **Almost every abstract is one chunk.** Only 2 of 5,183 documents are
-  estimated to exceed the embedding model's window, so splitting is the
-  exception, not the rule.
+- **Almost every abstract is one chunk.** The "characters / 4" figures above
+  are a rough estimate. Measured later with the real tokenizer, an abstract
+  takes 3.43 to 5.94 characters per token and none exceeds the embedding
+  model's 2,048-token window (the longest is 1,943 tokens). The indexer uses
+  the pessimistic end of that range, which splits 3 of 5,183 documents in two.
+  Splitting is the exception, not the rule.
 - **A fixed top-K does not fit the LLM's context.** At a median of ~357 tokens
   per abstract, five abstracts take ~1,800 tokens, but five long ones (p95)
   take ~3,000 of the model's 4,096. The prompt is therefore assembled by token

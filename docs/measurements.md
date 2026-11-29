@@ -89,3 +89,129 @@ the corpus (0 missing in both splits).
 
 The full statistics are in [data/dataset-stats.json](../data/dataset-stats.json)
 and explained in [data/README.md](../data/README.md).
+
+## Stage 3 — embeddings client and indexing pipeline (2026-11-29)
+
+### Calibration against the real model
+
+Done before writing the chunker, to replace the "characters / 4" guess.
+
+| Measurement | Result |
+|---|---|
+| Characters per token, 96 abstracts spread evenly over the corpus | min 3.43 · p05 3.77 · median 4.43 · max 5.94 |
+| The two longest abstracts (10,127 and 10,088 characters) | 1,923 and 1,943 tokens: both fit the 2,048-token window |
+| An artificial 17,749-character input | `200 OK`, `prompt_tokens = 2048`: **silently truncated**, no error |
+| An unknown model name | `404`, `model 'no-such-model' not found` |
+| One request with 16 / 32 / 64 abstracts | 333 ms / 585 ms / 1,153 ms: linear, so a larger batch gains nothing |
+
+Consequences: the chunker must enforce the limit itself, since the model will
+not complain; the token estimate uses 3.4 characters per token, the pessimistic
+end of the measured range; the batch size stays at 32.
+
+### Automated tests
+
+| Suite | Result |
+|---|---|
+| `npm test` (unit, no database or model) | 24 tests in 3 files passed |
+| `npm run test:e2e` (real PostgreSQL + pgvector, fake embedding model) | 12 tests in 2 files passed |
+| `npm run typecheck`, `npm run lint` | Passed, no warnings |
+
+The integration suite runs the real pipeline and SQL against a separate
+database (`scifact_test`) and replaces only the model with a deterministic
+fake, which also records every call. It covers: first run, repeated run (zero
+model calls, identical rows), added document, changed document, changed
+embedding model, model failure in the middle of a run, removed document with
+and without `--prune`, a long document split into chunks, and dry run.
+
+### Scenarios with the real model
+
+The actual CLI, real Ollama and real PostgreSQL, on the first 200 documents of
+the corpus in a separate database so the main index stays untouched.
+
+| # | Scenario | Plan | Embedded | Result |
+|---|---|---|---|---|
+| 1 | First run | 200 new | 200 | 8.8 s, 200 documents and 200 chunks |
+| 2 | Repeated run | 200 unchanged | 0 | 43 ms, nothing written |
+| 3 | One document added | 1 new, 200 unchanged | 1 | 99 ms, 201 documents |
+| 4 | One document edited | 1 changed, 200 unchanged | 1 | `version` 1 → 2, new hash, old chunk replaced (still 1 chunk for that document) |
+| 5a | One document removed from the file | 200 unchanged, 1 orphaned | 0 | Reported, nothing deleted |
+| 5b | Same file with `--prune` | 1 deleted | 0 | 200 documents, 200 chunks |
+| 6 | Model unreachable, one document pending | — | 0 | 3 attempts with backoff (261 ms, 405 ms), exit code 1, the pending document still at `version` 1 with its old hash |
+| 7 | Same file once the model is back | 1 changed, 199 unchanged | 1 | `version` 1 → 2 |
+| 8 | Model unreachable, nothing to index | 200 unchanged | 0 | Exit code 0: an up-to-date index needs no model |
+| 9 | Unknown model name | — | 0 | Exit code 1 after a single attempt (`404` is not retried), nothing written |
+| 10 | `--force --dry-run` | 200 reembed | 0 | Plan reported, nothing written |
+
+"Model unreachable" was produced by pointing `EMBEDDING_BASE_URL` at a closed
+port, which gives the same connection error as a stopped Ollama without
+stopping the one in use.
+
+The message printed in scenario 6:
+
+```
+Indexing failed: Embedding provider is not reachable at http://localhost:11499/v1 (connection failed). Is Ollama running?
+Batches written before the failure are saved. Run the command again to continue from there.
+```
+
+### Full corpus
+
+| Run | Plan | Embedded | Time |
+|---|---|---|---|
+| First run | 5,183 new | 5,186 chunks | 119.3 s (about 23 ms per document, model call and database write together) |
+| Repeated run | 5,183 unchanged | 0 | 167 ms inside the pipeline, 1.6 s including process start |
+
+State of the main database after indexing:
+
+| Check | Value |
+|---|---|
+| Documents / distinct original ids | 5,183 / 5,183 |
+| Chunks | 5,186 |
+| Documents without chunks | 0 |
+| Documents with more than one chunk | 3 |
+| Vector size | 768 for every chunk |
+| Embedding models present | `nomic-embed-text` only |
+| Estimated tokens per chunk | median 420, max 2,030 (limit 2,048) |
+| Size on disk | `chunks` 29 MB, `documents` 9 MB |
+
+**Chunking of the three long abstracts.** The first version of the chunker
+filled a chunk completely and left the rest, which produced a tiny last chunk
+for a document just over the limit. It was changed to aim for parts of equal
+size, and the three documents were indexed again:
+
+| Document | Before (estimated tokens) | After |
+|---|---|---|
+| 10749308 | 1,996 + 1,020 | 1,546 + 1,470 |
+| 26067999 | 2,013 + 981 | 1,533 + 1,461 |
+| 15521377 | 1,974 + 92 | 1,062 + 1,004 |
+
+### An unplanned crash test
+
+While a `--force` re-index of the whole corpus was running, the machine
+restarted without a clean shutdown (Windows logged Kernel-Power event 41; the
+cause is unknown). What was found afterwards:
+
+- The run had committed 3 batches (96 documents) before the restart.
+- The database was consistent: 5,183 documents, 5,186 chunks, no document
+  without chunks, and a dry run reported 5,183 unchanged.
+- One compiled file in `dist/` was corrupted and the project had to be rebuilt.
+  Source files and the Git repository were intact.
+
+This is the behaviour the per-batch transaction is meant to give, observed in
+a real failure rather than a simulated one.
+
+### Are the stored vectors searchable?
+
+A sanity check, **not an evaluation**: for the first 10 dev claims that have
+evidence, the claim was embedded with the `search_query: ` prefix and the 10
+nearest chunks were fetched with pgvector's cosine distance operator.
+
+| Rank of the labelled evidence abstract | Claims |
+|---|---|
+| 1 | 8 |
+| 2 | 1 |
+| 5 | 1 |
+| Not in the top 10 | 0 |
+
+One exact-search query over all 5,186 vectors, including the join to
+`documents`, took 35–90 ms. The proper retrieval evaluation on all 300 dev
+claims (Recall@K, MRR) is stage 4.

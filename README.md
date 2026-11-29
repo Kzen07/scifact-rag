@@ -20,7 +20,7 @@ The project is built in stages. This table is updated as each stage is verified.
 | 0 | Local models run and answer through an OpenAI-compatible API | Done |
 | 1 | Project skeleton: backend, database, migrations, health checks | Done |
 | 2 | Dataset downloaded, described, split into corpus and evaluation data | Done |
-| 3 | Embeddings client and idempotent indexing CLI | Planned |
+| 3 | Embeddings client and idempotent indexing CLI | Done |
 | 4 | Vector search and retrieval evaluation (Recall@K, MRR) | Planned |
 | 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Planned |
 | 6 | Web UI and Swagger | Planned |
@@ -81,25 +81,88 @@ flowchart LR
   `doc_id`, so search results can be compared with the dataset's labels.
 - **Evaluation labels are never indexed.** The corpus and the labelled claims
   live in separate folders; the indexer reads only `data/corpus/`.
-- **Chunk only when necessary.** The median abstract is ~357 tokens and only 2
-  of 5,183 are estimated to exceed the embedding model's 2,048-token window, so
-  one abstract is normally one chunk. Splitting a short abstract would only
-  separate a finding from its context.
+- **Chunk only when necessary.** One abstract is normally one chunk: splitting
+  a short abstract would only separate a finding from its context. Measured
+  with the real tokenizer, every abstract fits the embedding model's
+  2,048-token window (the longest is 1,943 tokens). The chunker works from a
+  deliberately pessimistic estimate, so 3 of 5,183 abstracts are split in two;
+  the other 5,180 are stored whole.
+- **The chunker, not the model, enforces the size limit.** Ollama does not
+  reject an over-long input: it silently truncates it to 2,048 tokens and
+  answers `200`. Text beyond the limit would simply never be searchable, so the
+  limit has to be guaranteed before the request is made.
 - **Task prefixes for the embedding model.** `nomic-embed-text` is trained with
   instruction prefixes: documents are embedded as `search_document: ...` and
   queries as `search_query: ...`. Omitting them degrades retrieval.
 - **The embedding model is recorded per chunk.** Vectors from different models
   are not comparable; `chunks.embedding_model` lets the indexer detect a model
   change and re-embed instead of mixing vector spaces.
+- **Embed first, then write in one transaction.** For each batch the slow and
+  fallible step (the model call) happens before anything is written; the
+  documents, the removal of their old chunks and the new chunks are then
+  committed together. A stored content hash therefore always means "the chunks
+  for exactly this content are present", and a run that dies midway can simply
+  be started again.
+- **Retries only where they can help.** Network errors, timeouts, `429` and
+  `5xx` are retried with exponential backoff and jitter; an unknown model or a
+  wrong vector size fails immediately with an explanatory message.
+- **Deleting is opt-in.** Documents that disappeared from the source file are
+  reported; they are removed only with `--prune`, so a truncated file cannot
+  silently wipe the index.
 - **Exact search, no ANN index.** With ~5k vectors a sequential scan is exact
-  (100% recall) and takes milliseconds. HNSW would add tuning and approximate
-  results for no benefit at this size.
+  (100% recall) and takes tens of milliseconds. HNSW would add tuning and
+  approximate results for no benefit at this size.
 - **Context is packed by token budget.** The local LLM has a 4,096-token
   window. Five median abstracts fit, five long ones do not, so the prompt is
   filled chunk by chunk until the budget is reached rather than with a fixed K.
 - **Provider-agnostic clients.** Embeddings and chat go through the
   OpenAI-compatible HTTP API. Ollama is the default; another provider (OpenAI,
   EPAM DIAL, OpenRouter) is a change of base URL, key and model name.
+
+## Indexing pipeline
+
+```bash
+cd backend
+npm run corpus:index                 # index data/corpus/corpus.jsonl
+npm run corpus:index -- --dry-run    # only report what would be done
+npm run corpus:index -- --help       # --file, --limit, --force, --prune
+```
+
+```mermaid
+sequenceDiagram
+    participant CLI as CLI (index-corpus)
+    participant S as IndexingService
+    participant F as corpus.jsonl
+    participant DB as PostgreSQL + pgvector
+    participant E as EmbeddingsClient
+    participant O as Ollama
+
+    CLI->>S: run(options)
+    S->>F: read and validate, compute content hashes
+    S->>DB: load state (id, hash, version, model), one query
+    S->>S: plan: new / changed / reembed / unchanged
+    loop each batch of 32 pending documents
+        S->>S: chunk (split only if over the limit)
+        S->>E: embedDocuments(texts)
+        E->>O: POST /v1/embeddings with "search_document: " prefix
+        O-->>E: vectors (validated: count and size 768)
+        S->>DB: one transaction: upsert documents, delete old chunks, insert new
+    end
+    S-->>CLI: report
+```
+
+What decides whether a document is embedded again:
+
+| Situation | Action | `version` |
+|---|---|---|
+| Not in the database | `new` | 1 |
+| Content hash differs | `changed` | +1 |
+| Same content, but vectors missing or made by another model | `reembed` | unchanged |
+| Same content, same model | `unchanged`: no model call at all | unchanged |
+
+Known limitation: a change of the chunking rules or of the task prefix is not
+detected automatically, because neither is part of the content hash. After
+such a change run the indexer with `--force`.
 
 ## Dataset
 
@@ -139,7 +202,11 @@ Database schema ([backend/src/database/schema.ts](backend/src/database/schema.ts
 ├── backend/               NestJS API, database schema, migrations, scripts
 │   ├── src/config/        environment validation
 │   ├── src/database/      Drizzle schema and database module
+│   ├── src/embeddings/    client for the embedding model
+│   ├── src/indexing/      source reader, chunker, planner, repository, service
+│   ├── src/cli/           command-line entry point of the indexer
 │   ├── src/health/        liveness and readiness routes
+│   ├── test/              tests that need the real database
 │   ├── drizzle/           SQL migrations
 │   └── scripts/           dataset download
 ├── frontend/              web UI (stage 6)
@@ -168,6 +235,7 @@ docker compose up -d          # PostgreSQL + pgvector on port 5433
 cd backend
 npm install
 npm run db:migrate            # enables pgvector, creates the tables
+npm run corpus:index          # embeds and stores the corpus (about 2 minutes)
 npm run start                 # http://localhost:3000
 ```
 
@@ -180,6 +248,13 @@ curl http://localhost:3000/ready    # database status and pgvector version
 
 The dataset is already in the repository. To download it again from the
 official source: `npm run dataset:download` (from `backend/`).
+
+Tests (from `backend/`):
+
+```bash
+npm test             # unit tests: no database or model needed
+npm run test:e2e     # needs the database container; uses its own database, scifact_test
+```
 
 ## Limitations
 
@@ -203,8 +278,8 @@ official source: `npm run dataset:download` (from `backend/`).
 | 1 | Project description in `.md` | this file | In progress (video link pending) |
 | 2 | Source data for the dataset | [data/](data/), [data/README.md](data/README.md) | Done |
 | 3 | Local database with vector search | [docker-compose.yml](docker-compose.yml), [backend/drizzle/](backend/drizzle/) | Done |
-| 4 | Embeddings client | — | Planned (model verified, see measurements) |
-| 5 | Script that fills the database | — | Planned |
+| 4 | Embeddings client | [backend/src/embeddings/](backend/src/embeddings/) | Done |
+| 5 | Script that fills the database | [backend/src/indexing/](backend/src/indexing/), [backend/src/cli/index-corpus.ts](backend/src/cli/index-corpus.ts) | Done (5,183 documents indexed) |
 | 6 | LLM client | — | Planned (model verified, see measurements) |
 | 7 | UI | [frontend/](frontend/) | Planned |
 | 8 | RAG pipeline joined end to end | — | Planned |
