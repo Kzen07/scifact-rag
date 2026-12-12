@@ -1,0 +1,240 @@
+﻿{
+    "baseline-llm-k5 vs iter2-nli-tuned-k5":  {
+                                                  "claims":  60,
+                                                  "baseline":  {
+                                                                   "file":  "../docs/eval/runs/dev-baseline-llm-k5.jsonl",
+                                                                   "macroF1":  0.394,
+                                                                   "accuracy":  0.467,
+                                                                   "medianSeconds":  8.39
+                                                               },
+                                                  "candidate":  {
+                                                                    "file":  "../docs/eval/runs/dev-iter2-nli-tuned-k5.jsonl",
+                                                                    "macroF1":  0.53,
+                                                                    "accuracy":  0.533,
+                                                                    "medianSeconds":  4.72
+                                                                },
+                                                  "macroF1Delta":  0.136,
+                                                  "macroF1RelativeGain":  0.345,
+                                                  "macroF1DeltaCi95":  [
+                                                                           -0.046,
+                                                                           0.308
+                                                                       ],
+                                                  "relativeGainLowerBound":  -0.117,
+                                                  "relativeGainCi95":  [
+                                                                           -0.117,
+                                                                           0.783
+                                                                       ],
+                                                  "probabilityBetter":  0.921,
+                                                  "probabilityGainAtLeast30pct":  0.579,
+                                                  "mcnemar":  {
+                                                                  "onlyBaselineCorrect":  14,
+                                                                  "onlyCandidateCorrect":  18,
+                                                                  "chi2":  0.28,
+                                                                  "significantAt005":  false
+                                                              }
+                                              },
+    "baseline-llm-k5 vs baseline-llm-k3":  {
+                                               "claims":  60,
+                                               "baseline":  {
+                                                                "file":  "../docs/eval/runs/dev-baseline-llm-k5.jsonl",
+                                                                "macroF1":  0.394,
+                                                                "accuracy":  0.467,
+                                                                "medianSeconds":  8.39
+                                                            },
+                                               "candidate":  {
+                                                                 "file":  "../docs/eval/runs/dev-baseline-llm-k3.jsonl",
+                                                                 "macroF1":  0.34,
+                                                                 "accuracy":  0.4,
+                                                                 "medianSeconds":  6.54
+                                                             },
+                                               "macroF1Delta":  -0.054,
+                                               "macroF1RelativeGain":  -0.137,
+                                               "macroF1DeltaCi95":  [
+                                                                        -0.154,
+                                                                        0.044
+                                                                    ],
+                                               "relativeGainLowerBound":  -0.39,
+                                               "relativeGainCi95":  [
+                                                                        -0.39,
+                                                                        0.11
+                                                                    ],
+                                               "probabilityBetter":  0.151,
+                                               "probabilityGainAtLeast30pct":  0.001,
+                                               "mcnemar":  {
+                                                               "onlyBaselineCorrect":  5,
+                                                               "onlyCandidateCorrect":  1,
+                                                               "chi2":  1.5,
+                                                               "significantAt005":  false
+                                                           }
+                                           },
+    "baseline-llm-k3 vs iter1-nli-untuned-k3":  {
+                                                    "claims":  120,
+                                                    "baseline":  {
+                                                                     "file":  "../docs/eval/runs/dev-baseline-llm-k3.jsonl",
+                                                                     "macroF1":  0.401,
+                                                                     "accuracy":  0.45,
+                                                                     "medianSeconds":  6.61
+                                                                 },
+                                                    "candidate":  {
+                                                                      "file":  "../docs/eval/runs/dev-iter1-nli-untuned-k3.jsonl",
+                                                                      "macroF1":  0.539,
+                                                                      "accuracy":  0.558,
+                                                                      "medianSeconds":  3.2
+                                                                  },
+                                                    "macroF1Delta":  0.138,
+                                                    "macroF1RelativeGain":  0.345,
+                                                    "macroF1DeltaCi95":  [
+                                                                             0.019,
+                                                                             0.255
+                                                                         ],
+                                                    "relativeGainLowerBound":  0.047,
+                                                    "relativeGainCi95":  [
+                                                                             0.047,
+                                                                             0.635
+                                                                         ],
+                                                    "probabilityBetter":  0.99,
+                                                    "probabilityGainAtLeast30pct":  0.606,
+                                                    "mcnemar":  {
+                                                                    "onlyBaselineCorrect":  27,
+                                                                    "onlyCandidateCorrect":  40,
+                                                                    "chi2":  2.15,
+                                                                    "significantAt005":  false
+                                                                }
+                                                },
+    "baseline-llm-k1 vs baseline-llm-k3":  {
+                                               "claims":  60,
+                                               "baseline":  {
+                                                                "file":  "../docs/eval/runs/dev-baseline-llm-k1.jsonl",
+                                                                "macroF1":  0.427,
+                                                                "accuracy":  0.433,
+                                                                "medianSeconds":  2.67
+                                                            },
+                                               "candidate":  {
+                                                                 "file":  "../docs/eval/runs/dev-baseline-llm-k3.jsonl",
+                                                                 "macroF1":  0.34,
+                                                                 "accuracy":  0.4,
+                                                                 "medianSeconds":  6.54
+                                                             },
+                                               "macroF1Delta":  -0.087,
+                                               "macroF1RelativeGain":  -0.203,
+                                               "macroF1DeltaCi95":  [
+                                                                        -0.218,
+                                                                        0.052
+                                                                    ],
+                                               "relativeGainLowerBound":  -0.51,
+                                               "relativeGainCi95":  [
+                                                                        -0.51,
+                                                                        0.122
+                                                                    ],
+                                               "probabilityBetter":  0.116,
+                                               "probabilityGainAtLeast30pct":  0.001,
+                                               "mcnemar":  {
+                                                               "onlyBaselineCorrect":  8,
+                                                               "onlyCandidateCorrect":  6,
+                                                               "chi2":  0.07,
+                                                               "significantAt005":  false
+                                                           }
+                                           },
+    "iter1-nli-untuned-k3 vs iter2-nli-tuned-k3":  {
+                                                       "claims":  120,
+                                                       "baseline":  {
+                                                                        "file":  "../docs/eval/runs/dev-iter1-nli-untuned-k3.jsonl",
+                                                                        "macroF1":  0.539,
+                                                                        "accuracy":  0.558,
+                                                                        "medianSeconds":  3.2
+                                                                    },
+                                                       "candidate":  {
+                                                                         "file":  "../docs/eval/runs/dev-iter2-nli-tuned-k3.jsonl",
+                                                                         "macroF1":  0.579,
+                                                                         "accuracy":  0.583,
+                                                                         "medianSeconds":  3.14
+                                                                     },
+                                                       "macroF1Delta":  0.04,
+                                                       "macroF1RelativeGain":  0.074,
+                                                       "macroF1DeltaCi95":  [
+                                                                                -0.059,
+                                                                                0.137
+                                                                            ],
+                                                       "relativeGainLowerBound":  -0.11,
+                                                       "relativeGainCi95":  [
+                                                                                -0.11,
+                                                                                0.254
+                                                                            ],
+                                                       "probabilityBetter":  0.795,
+                                                       "probabilityGainAtLeast30pct":  0.003,
+                                                       "mcnemar":  {
+                                                                       "onlyBaselineCorrect":  16,
+                                                                       "onlyCandidateCorrect":  19,
+                                                                       "chi2":  0.11,
+                                                                       "significantAt005":  false
+                                                                   }
+                                                   },
+    "baseline-llm-k1 vs iter2-nli-tuned-k1":  {
+                                                  "claims":  60,
+                                                  "baseline":  {
+                                                                   "file":  "../docs/eval/runs/dev-baseline-llm-k1.jsonl",
+                                                                   "macroF1":  0.427,
+                                                                   "accuracy":  0.433,
+                                                                   "medianSeconds":  2.67
+                                                               },
+                                                  "candidate":  {
+                                                                    "file":  "../docs/eval/runs/dev-iter2-nli-tuned-k1.jsonl",
+                                                                    "macroF1":  0.542,
+                                                                    "accuracy":  0.55,
+                                                                    "medianSeconds":  0.85
+                                                                },
+                                                  "macroF1Delta":  0.115,
+                                                  "macroF1RelativeGain":  0.27,
+                                                  "macroF1DeltaCi95":  [
+                                                                           -0.075,
+                                                                           0.301
+                                                                       ],
+                                                  "relativeGainLowerBound":  -0.175,
+                                                  "relativeGainCi95":  [
+                                                                           -0.175,
+                                                                           0.705
+                                                                       ],
+                                                  "probabilityBetter":  0.879,
+                                                  "probabilityGainAtLeast30pct":  0.442,
+                                                  "mcnemar":  {
+                                                                  "onlyBaselineCorrect":  13,
+                                                                  "onlyCandidateCorrect":  20,
+                                                                  "chi2":  1.09,
+                                                                  "significantAt005":  false
+                                                              }
+                                              },
+    "baseline-llm-k3 vs iter2-nli-tuned-k3":  {
+                                                  "claims":  120,
+                                                  "baseline":  {
+                                                                   "file":  "../docs/eval/runs/dev-baseline-llm-k3.jsonl",
+                                                                   "macroF1":  0.401,
+                                                                   "accuracy":  0.45,
+                                                                   "medianSeconds":  6.61
+                                                               },
+                                                  "candidate":  {
+                                                                    "file":  "../docs/eval/runs/dev-iter2-nli-tuned-k3.jsonl",
+                                                                    "macroF1":  0.579,
+                                                                    "accuracy":  0.583,
+                                                                    "medianSeconds":  3.14
+                                                                },
+                                                  "macroF1Delta":  0.178,
+                                                  "macroF1RelativeGain":  0.444,
+                                                  "macroF1DeltaCi95":  [
+                                                                           0.055,
+                                                                           0.291
+                                                                       ],
+                                                  "relativeGainLowerBound":  0.137,
+                                                  "relativeGainCi95":  [
+                                                                           0.137,
+                                                                           0.727
+                                                                       ],
+                                                  "probabilityBetter":  0.997,
+                                                  "probabilityGainAtLeast30pct":  0.818,
+                                                  "mcnemar":  {
+                                                                  "onlyBaselineCorrect":  23,
+                                                                  "onlyCandidateCorrect":  39,
+                                                                  "chi2":  3.63,
+                                                                  "significantAt005":  false
+                                                              }
+                                              }
+}

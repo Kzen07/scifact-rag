@@ -11,6 +11,13 @@ the embedding model and the LLM in [Ollama](https://ollama.com).
 >
 > **Demo video (3.5 minutes):** <https://drive.google.com/file/d/1WGNBQXO6gQuAigsr7gPprqSKWOFivYpv/view?usp=sharing>
 
+> **Module 4 "Advanced RAG": the verdict engine was improved.** Target metric:
+> verdict macro-F1 on SciFact dev, **0.401 → 0.579 (+44%)**, paired 95%
+> interval of the gain [+0.055, +0.291]; median latency 6.6 s → 3.1 s.
+> The LLM judge was replaced by a sentence-level NLI verifier. Full kick-off,
+> measurements, iterations and conclusions:
+> **[docs/IMPROVEMENT-REPORT.md](docs/IMPROVEMENT-REPORT.md)**.
+
 ![The web page showing a verdict, the cited abstract, its original id and similarity](docs/ui.jpg)
 
 ## Status
@@ -27,6 +34,7 @@ The project is built in stages. This table is updated as each stage is verified.
 | 5 | LLM client and the RAG endpoint (verdict, citations, refusal) | Done |
 | 6 | Web UI | Done |
 | 7 | Final documentation and demo video | Done |
+| 8 | Module 4: metrics, automated evaluation, NLI verifier (+44% verdict macro-F1) | Done |
 
 Measured results of every completed stage are in
 [docs/measurements.md](docs/measurements.md).
@@ -246,20 +254,18 @@ evidence, and how the answer was produced.
 |---|---|---|
 | Retrieval, Recall@5 / Recall@10 / MRR | dev, 188 claims with evidence | 0.925 / 0.963 / 0.819 |
 | Retrieval, Recall@5 / Recall@10 / MRR | train, 505 claims with evidence | 0.943 / 0.969 / 0.872 |
-| Verdicts (LLM) | dev | **Not evaluated** |
+| Verdicts, macro-F1, LLM judge (Module 3) | dev, 120 claims (40 per verdict) | 0.401 (95% CI 0.309–0.487) |
+| Verdicts, macro-F1, NLI verifier (Module 4) | same 120 claims | **0.579** (0.486–0.665) |
 
-**What was evaluated.** Retrieval, completely: every claim of both splits, with
-the threshold chosen on train and the dev numbers used for no decision.
+**Retrieval** was evaluated on every claim of both splits, with the threshold
+chosen on train and the dev numbers used for no decision.
 
-**What was not evaluated.** The quality of the verdicts. The evaluation script
-exists (`npm run eval:rag`), but the run on dev claims was never made: the
-development laptop restarted twice under sustained GPU load and long model
-runs were stopped. The only numbers about verdicts come from prompt
-development on train claims: 7 of 23 correct with the first prompt, and 10 of
-19 with the second one in a run that was interrupted before it finished. They
-show how the prompt was improved and where the model fails (it takes most
-contradictions for support). They are a development sample of a few dozen
-train claims, **not an evaluation**, and say nothing reliable about accuracy.
+**Verdicts** were evaluated in Module 4 on a stratified dev sample, with the
+NLI thresholds tuned on train only; method, confusion matrices, conditions
+(1/3/5 abstracts) and significance tests are in
+[docs/IMPROVEMENT-REPORT.md](docs/IMPROVEMENT-REPORT.md). The Module 3
+prompt-development numbers (7 of 23, 10 of 19 train claims) are kept in
+[docs/measurements.md](docs/measurements.md) as history.
 
 ```bash
 npm run eval:retrieval -- --split dev                 # about 40 seconds
@@ -349,6 +355,21 @@ npm run corpus:index          # embeds and stores the corpus (about 2 minutes)
 npm run start                 # http://localhost:3000
 ```
 
+The verdict engine is `nli` by default (Module 4). It needs the verifier
+running next to the backend, see [verifier/README.md](verifier/README.md):
+
+```bash
+cd verifier && python -m venv .venv
+.venv/Scripts/python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+.venv/Scripts/python -m pip install -r requirements.txt
+cd ../backend && npm run verifier     # http://localhost:8001, keep it running
+```
+
+Set `VERDICT_ENGINE=llm` in `.env` to use the Module 3 LLM judge instead.
+
+Evaluation (Module 4): `pwsh scripts/evaluate-all.ps1` runs every measurement
+of the report; see [docs/IMPROVEMENT-REPORT.md](docs/IMPROVEMENT-REPORT.md#2-automated-measurement).
+
 Open <http://localhost:3000> and enter a claim, or click one of the examples.
 
 Check that it is up:
@@ -370,13 +391,11 @@ npm run test:e2e     # needs the database container; uses its own database, scif
 
 ## Limitations
 
-- **The verdicts of the local LLM are unreliable and unmeasured.** Retrieval
-  finds the right abstract (Recall@5 0.93 on dev), but a 3B-parameter model
-  often misreads it. During prompt development it recognised support well and
-  took most contradictions for support. Its accuracy on the dev split was not
-  measured (see Evaluation). Treat a verdict as a pointer to the cited
-  abstract, not as a conclusion. A stronger model is a change of three
-  environment variables: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`.
+- **Verdicts are right about 58% of the time** (NLI engine, macro-F1 0.579 on
+  dev; the Module 3 LLM judge: 0.401, measured in Module 4). The NLI verifier
+  is cautious: it often answers "not enough information" for a supported
+  claim whose evidence is spread over several sentences. Treat a verdict as a
+  pointer to the cited sentence and abstract, not as a conclusion.
 - **The model's own explanations cannot be trusted** either, which is why the
   explanation shown to the user is built from its per-abstract labels.
 - **The threshold blocks a few answerable claims.** At 0.70 about 2% of the

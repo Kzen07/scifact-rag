@@ -1,0 +1,150 @@
+{
+  "rows": 180,
+  "untuned": 0.5271,
+  "top": [
+    {
+      "support": 0.3,
+      "contradict": 0.9,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6579
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.97,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6566
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.97,
+      "minSimilarity": 0.8,
+      "macroF1": 0.654
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.97,
+      "minSimilarity": 0.76,
+      "macroF1": 0.6534
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.7,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6533
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.98,
+      "minSimilarity": 0.76,
+      "macroF1": 0.6533
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.95,
+      "minSimilarity": 0.78,
+      "macroF1": 0.653
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.5,
+      "minSimilarity": 0.78,
+      "macroF1": 0.652
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.97,
+      "minSimilarity": 0.76,
+      "macroF1": 0.6517
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.98,
+      "minSimilarity": 0.76,
+      "macroF1": 0.6516
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.98,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6509
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.97,
+      "minSimilarity": 0.8,
+      "macroF1": 0.6508
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.9,
+      "minSimilarity": 0.8,
+      "macroF1": 0.6497
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.97,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6497
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.98,
+      "minSimilarity": 0.8,
+      "macroF1": 0.6481
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.99,
+      "minSimilarity": 0.76,
+      "macroF1": 0.6476
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.7,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6471
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.9,
+      "minSimilarity": 0.8,
+      "macroF1": 0.6462
+    },
+    {
+      "support": 0.3,
+      "contradict": 0.99,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6459
+    },
+    {
+      "support": 0.2,
+      "contradict": 0.5,
+      "minSimilarity": 0.78,
+      "macroF1": 0.6458
+    }
+  ],
+  "crossCheck": [
+    {
+      "tunedOnHalf": 0,
+      "best": {
+        "support": 0.3,
+        "contradict": 0.97,
+        "minSimilarity": 0.78,
+        "macroF1": 0.6679
+      },
+      "onOtherHalf": 0.6454,
+      "untunedOnOtherHalf": 0.5274
+    },
+    {
+      "tunedOnHalf": 1,
+      "best": {
+        "support": 0.2,
+        "contradict": 0.98,
+        "minSimilarity": 0.72,
+        "macroF1": 0.6666
+      },
+      "onOtherHalf": 0.5783,
+      "untunedOnOtherHalf": 0.5249
+    }
+  ]
+}
