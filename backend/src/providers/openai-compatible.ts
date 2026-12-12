@@ -24,6 +24,8 @@ export interface ProviderOptions {
   timeoutMs: number;
   maxAttempts: number;
   retryBaseMs: number;
+  /** Added to "not reachable" messages. Default: "Is Ollama running?" */
+  hint?: string;
 }
 
 const logger = new Logger('ModelProvider');
@@ -81,7 +83,7 @@ async function request<T>(
         ? `no answer within ${provider.timeoutMs} ms`
         : 'connection failed';
     throw new ProviderError(
-      `${provider.label} is not reachable at ${provider.baseUrl} (${reason}). Is Ollama running?`,
+      `${provider.label} is not reachable at ${provider.baseUrl} (${reason}). ${provider.hint ?? 'Is Ollama running?'}`,
       true,
       { cause },
     );

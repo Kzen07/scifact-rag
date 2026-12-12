@@ -7,8 +7,17 @@ import type {
 } from '../retrieval/retrieval.service.js';
 import { selectContext } from './rag.context.js';
 import { contextTokenBudget, type Judgment } from './rag.prompt.js';
+import type {
+  VerifierClient,
+  VerifyResponse,
+} from '../verifier/verifier.client.js';
 import { RagService } from './rag.service.js';
-import { deriveVerdict, explainVerdict, judgeSources } from './rag.verdict.js';
+import {
+  deriveVerdict,
+  explainVerdict,
+  judgeByNli,
+  judgeSources,
+} from './rag.verdict.js';
 
 const chunk = (
   docId: string,
@@ -168,8 +177,75 @@ describe('RagService', () => {
       maxOutputTokens: 400,
       chat,
     } as unknown as LlmClient;
-    return { service: new RagService(retrieval, llm, config), chat };
+    const verify = vi.fn(
+      (_claim: string, abstracts: { ref: number }[]): Promise<VerifyResponse> =>
+        Promise.resolve({
+          model: 'test-nli',
+          pairs: abstracts.length * 5,
+          ms: 10,
+          abstracts: abstracts.map(({ ref }) => ({
+            ref,
+            // [1]: neutral, [2]: clearly contradicts, [3]: supports, but is
+            // the least similar abstract
+            entailment: ref === 3 ? 0.9 : 0.05,
+            contradiction: ref === 2 ? 0.99 : 0.02,
+            supportSentence: `support sentence ${ref}`,
+            contradictSentence: `contradict sentence ${ref}`,
+            sentences: 5,
+          })),
+        }),
+    );
+    const verifier = { verify } as unknown as VerifierClient;
+    return {
+      service: new RagService(retrieval, llm, verifier, config),
+      chat,
+      verify,
+    };
   }
+
+  it('NLI engine: the surest decisive abstract decides and the LLM is not called', async () => {
+    const { service, chat, verify } = createService([
+      chunk('1', 0.86),
+      chunk('2', 0.81),
+      chunk('3', 0.74),
+    ]);
+
+    const result = await service.check('Drug X increases stroke risk.', {
+      engine: 'nli',
+    });
+
+    expect(verify).toHaveBeenCalledOnce();
+    expect(chat).not.toHaveBeenCalled();
+    expect(result.engine).toBe('nli');
+    expect(result.verdict).toBe('CONTRADICT');
+    // [3] (similarity 0.74) is below the 0.78 gate: never evidence
+    expect(result.sources.map((s) => s.relation)).toEqual([
+      'NOT_ENOUGH_INFO',
+      'CONTRADICTS',
+      'NOT_ENOUGH_INFO',
+    ]);
+    expect(result.sources[1]).toMatchObject({
+      cited: true,
+      finding: 'contradict sentence 2',
+    });
+    expect(result.llm).toBeNull();
+    expect(result.verifier?.pairs).toBe(15);
+  });
+
+  it('NLI engine: maxSources override limits what is verified', async () => {
+    const { service, verify } = createService([
+      chunk('1', 0.86),
+      chunk('2', 0.81),
+    ]);
+
+    const result = await service.check('Drug X increases stroke risk.', {
+      engine: 'nli',
+      maxSources: 1,
+    });
+
+    expect(verify.mock.calls[0][1]).toHaveLength(1);
+    expect(result.verdict).toBe('NOT_ENOUGH_INFO');
+  });
 
   it('answers NOT_ENOUGH_INFO without calling the LLM when nothing is similar enough', async () => {
     const { service, chat } = createService([
@@ -254,6 +330,47 @@ describe('RagService', () => {
 
     await expect(service.check('Some claim to check.')).rejects.toThrow(
       /not valid JSON of the expected shape/,
+    );
+  });
+});
+
+describe('judgeByNli', () => {
+  const t = { support: 0.3, contradict: 0.97, minSimilarity: 0.78 };
+  const scores = (entailment: number, contradiction: number) => ({
+    ref: 1,
+    entailment,
+    contradiction,
+    supportSentence: 'S',
+    contradictSentence: 'C',
+    sentences: 4,
+  });
+
+  it('supports when entailment passes its threshold', () => {
+    expect(judgeByNli(scores(0.4, 0.1), t, 0.85)).toMatchObject({
+      relation: 'SUPPORTS',
+      finding: 'S',
+      score: 0.4,
+    });
+  });
+
+  it('contradicts only when the contradiction is very sure', () => {
+    expect(judgeByNli(scores(0.1, 0.96), t, 0.85).relation).toBe(
+      'NOT_ENOUGH_INFO',
+    );
+    expect(judgeByNli(scores(0.1, 0.98), t, 0.85)).toMatchObject({
+      relation: 'CONTRADICTS',
+      finding: 'C',
+    });
+  });
+
+  it('the surer label wins when both pass', () => {
+    expect(judgeByNli(scores(0.99, 0.98), t, 0.85).relation).toBe('SUPPORTS');
+    expect(judgeByNli(scores(0.5, 0.99), t, 0.85).relation).toBe('CONTRADICTS');
+  });
+
+  it('an abstract below the similarity gate is never evidence', () => {
+    expect(judgeByNli(scores(0.99, 0), t, 0.77).relation).toBe(
+      'NOT_ENOUGH_INFO',
     );
   });
 });

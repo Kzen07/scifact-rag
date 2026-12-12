@@ -26,7 +26,10 @@
     "dataset:download": "tsx scripts/download-dataset.ts",
     "corpus:index": "nest build && node dist/cli/index-corpus.js",
     "eval:retrieval": "nest build && node dist/cli/evaluate-retrieval.js",
-    "eval:rag": "nest build && node dist/cli/evaluate-rag.js"
+    "eval:rag": "nest build && node dist/cli/evaluate-rag.js",
+    "eval:tune-nli": "nest build && node dist/cli/tune-nli.js",
+    "eval:compare": "nest build && node dist/cli/compare-runs.js",
+    "verifier": "cd ../verifier && .venv/Scripts/python -m uvicorn server:app --port 8001"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

@@ -27,6 +27,8 @@
  *   contextTokenBudget: number }} retrieval
  * @property {{ model: string, promptTokens: number, completionTokens: number,
  *   truncated: boolean } | null} llm
+ * @property {'llm' | 'nli'} engine
+ * @property {{ model: string, pairs: number } | null} verifier
  * @property {{ retrieval: number, llm: number, total: number }} timingsMs
  */
 
@@ -143,7 +145,7 @@ function renderSource(source) {
 
 /** @param {ClaimCheck} data */
 function renderPipeline(data) {
-  const { retrieval, llm, timingsMs } = data;
+  const { retrieval, llm, verifier, timingsMs } = data;
   /** @type {[string, string][]} */
   const rows = [
     ['Nearest chunks fetched', String(retrieval.candidates)],
@@ -160,10 +162,12 @@ function renderPipeline(data) {
       `${retrieval.contextTokenBudget} (${retrieval.overBudget} chunk(s) did not fit)`,
     ],
     [
-      'Language model',
+      'Verdict engine',
       llm
-        ? `${llm.model}: ${llm.promptTokens} prompt tokens, ${llm.completionTokens} answer tokens`
-        : 'not called: nothing passed the threshold',
+        ? `LLM ${llm.model}: ${llm.promptTokens} prompt tokens, ${llm.completionTokens} answer tokens`
+        : verifier
+          ? `NLI ${verifier.model}: ${verifier.pairs} sentence-claim pairs scored`
+          : 'not called: nothing passed the threshold',
     ],
     [
       'Time',
@@ -184,7 +188,7 @@ function render(data) {
   byId('verdict-value').textContent = VERDICT_TEXT[data.verdict];
   byId('explanation').textContent = data.explanation;
   // The warning matters only when a model actually produced the verdict.
-  byId('caution').hidden = data.llm === null;
+  byId('caution').hidden = data.llm === null && data.verifier === null;
 
   const cited = data.sources.filter((source) => source.cited).length;
   byId('sources-note').textContent =

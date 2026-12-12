@@ -57,6 +57,26 @@ export const envSchema = z.object({
    * model to see support that is not there.
    */
   RAG_MAX_SOURCES: z.coerce.number().int().positive().default(3),
+
+  // Verdict
+  /**
+   * Who decides what each abstract says about the claim:
+   * - `llm`: the chat model judges all abstracts in one prompt (Module 3);
+   * - `nli`: a natural-language-inference model scores every sentence of every
+   *   abstract against the claim (Module 4, see docs/IMPROVEMENT-REPORT.md).
+   */
+  VERDICT_ENGINE: z.enum(['llm', 'nli']).default('llm'),
+  /** The NLI verifier service (verifier/server.py). */
+  VERIFIER_BASE_URL: z.url().default('http://localhost:8001'),
+  VERIFIER_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  /**
+   * An abstract counts as evidence only when its best sentence is at least
+   * this sure. Tuned on train claims (docs/IMPROVEMENT-REPORT.md).
+   */
+  VERIFIER_SUPPORT_THRESHOLD: z.coerce.number().min(0).max(1).default(0.3),
+  VERIFIER_CONTRADICT_THRESHOLD: z.coerce.number().min(0).max(1).default(0.97),
+  /** Abstracts less similar than this are never evidence (NLI engine). */
+  VERIFIER_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.78),
 });
 
 export type Env = z.infer<typeof envSchema>;

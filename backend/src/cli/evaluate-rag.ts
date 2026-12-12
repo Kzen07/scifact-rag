@@ -1,14 +1,18 @@
 /**
  * Evaluates the whole RAG pipeline (retrieval + LLM) against SciFact's labels.
  *
- *   npm run eval:rag -- --split dev --per-class 20
+ *   npm run eval:rag -- --split dev --per-class 40 --engine llm --max-sources 3
  *
  * The LLM is slow on a small GPU, so a stratified sample is used: the same
  * number of claims for each expected verdict, picked at an even stride through
  * the split so the choice is deterministic. Every result is appended to a
  * JSONL file as soon as it is ready; `--resume` continues an interrupted run.
  *
- * Output: docs/eval/rag-<split>-sample.jsonl and rag-<split>-summary.json
+ * `--engine` and `--max-sources` set the operational condition; the same
+ * sample is used for every condition, so runs can be compared claim by claim
+ * (see compare-runs.ts).
+ *
+ * Output: docs/eval/runs/<split>-<tag>.jsonl and <split>-<tag>.summary.json
  */
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,9 +22,16 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppConfigModule } from '../config/config.module.js';
 import { readClaims, type EvalClaim } from '../evaluation/claims.js';
-import { mean, percentile, round } from '../evaluation/metrics.js';
+import {
+  bootstrapInterval,
+  classScores,
+  macroF1,
+  mean,
+  percentile,
+  round,
+} from '../evaluation/metrics.js';
 import { RagModule } from '../rag/rag.module.js';
-import { RagService } from '../rag/rag.service.js';
+import { RagService, type VerdictEngine } from '../rag/rag.service.js';
 import type { Verdict } from '../rag/rag.verdict.js';
 
 const VERDICTS: Verdict[] = ['SUPPORT', 'CONTRADICT', 'NOT_ENOUGH_INFO'];
@@ -41,6 +52,9 @@ interface Row {
     relation: string;
     finding: string;
   }[];
+  /** NLI engine only: raw scores, so thresholds can be re-tuned offline. */
+  nliScores?: { ref: number; entailment: number; contradiction: number }[];
+  engine: VerdictEngine;
   llmCalled: boolean;
   promptTokens: number;
   completionTokens: number;
@@ -59,8 +73,15 @@ const { values } = parseArgs({
     resume: { type: 'boolean', default: false },
     // A pause between claims keeps a laptop GPU from running flat out.
     'pause-ms': { type: 'string', default: '0' },
+    engine: { type: 'string' },
+    'max-sources': { type: 'string' },
+    tag: { type: 'string' },
   },
 });
+if (values.engine && values.engine !== 'llm' && values.engine !== 'nli') {
+  console.error('--engine must be "llm" or "nli"');
+  process.exit(1);
+}
 if (values.split !== 'train' && values.split !== 'dev') {
   console.error('--split must be "train" or "dev"');
   process.exit(1);
@@ -68,6 +89,13 @@ if (values.split !== 'train' && values.split !== 'dev') {
 const split = values.split;
 const perClass = Number(values['per-class']);
 const pauseMs = Number(values['pause-ms']);
+const engineOverride = values.engine as VerdictEngine | undefined;
+const maxSourcesOverride = values['max-sources']
+  ? Number(values['max-sources'])
+  : undefined;
+const tag =
+  values.tag ??
+  `${engineOverride ?? 'env'}-k${maxSourcesOverride ?? 'env'}-n${perClass}`;
 
 /** `count` items spread evenly over the list. */
 function evenly<T>(items: T[], count: number): T[] {
@@ -106,14 +134,35 @@ function summarize(rows: Row[]) {
     }),
   );
 
+  const pairs = done.map((row) => ({
+    gold: row.gold,
+    predicted: row.predicted,
+  }));
+  const f1Interval = bootstrapInterval(pairs, (sample) =>
+    macroF1(sample, VERDICTS),
+  );
+  const accuracyOf = (sample: typeof pairs) =>
+    mean(sample.map((p) => (p.predicted === p.gold ? 1 : 0)));
+  const accuracyInterval = bootstrapInterval(pairs, accuracyOf);
+
   return {
     split,
+    tag,
+    engine: done[0]?.engine ?? null,
     claims: rows.length,
     errors: rows.length - done.length,
-    accuracy: round(
-      mean(done.map((row) => (row.predicted === row.gold ? 1 : 0))),
-      3,
+    // The target metric: every verdict weighs the same, so a system that
+    // never says CONTRADICT cannot score well by being right about the rest.
+    macroF1: round(macroF1(pairs, VERDICTS), 3),
+    macroF1Ci95: [round(f1Interval.low, 3), round(f1Interval.high, 3)],
+    f1PerVerdict: Object.fromEntries(
+      VERDICTS.map((v) => [v, round(classScores(pairs, v).f1, 3)]),
     ),
+    accuracy: round(accuracyOf(pairs), 3),
+    accuracyCi95: [
+      round(accuracyInterval.low, 3),
+      round(accuracyInterval.high, 3),
+    ],
     perVerdict,
     // rows: expected verdict, columns: predicted verdict
     confusion: Object.fromEntries(
@@ -200,16 +249,28 @@ try {
     ),
   );
 
-  const outDir = resolve(import.meta.dirname, '../../../docs/eval');
+  const outDir = resolve(import.meta.dirname, '../../../docs/eval/runs');
   await mkdir(outDir, { recursive: true });
-  const rowsFile = resolve(outDir, `rag-${split}-sample.jsonl`);
+  const rowsFile = resolve(outDir, `${split}-${tag}.jsonl`);
 
   const rows: Row[] = [];
   if (values.resume && existsSync(rowsFile)) {
+    let failed = 0;
     for (const line of (await readFile(rowsFile, 'utf8')).split('\n')) {
-      if (line.trim()) rows.push(JSON.parse(line) as Row);
+      if (!line.trim()) continue;
+      const row = JSON.parse(line) as Row;
+      // A claim that failed (model down, timeout) is run again.
+      if (row.error) failed++;
+      else rows.push(row);
     }
-    console.log(`Resuming: ${rows.length} claims already done`);
+    // Rewrite without the failed rows, so the file keeps one row per claim.
+    await writeFile(
+      rowsFile,
+      rows.map((row) => JSON.stringify(row) + '\n').join(''),
+    );
+    console.log(
+      `Resuming: ${rows.length} claims done, ${failed} failed ones will be retried`,
+    );
   } else {
     await rm(rowsFile, { force: true });
   }
@@ -227,6 +288,7 @@ try {
       contextDocIds: [],
       citedDocIds: [],
       judgments: [],
+      engine: engineOverride ?? 'llm',
       llmCalled: false,
       promptTokens: 0,
       completionTokens: 0,
@@ -234,8 +296,13 @@ try {
       ms: 0,
     };
     try {
-      const result = await rag.check(claim.claim);
+      const result = await rag.check(claim.claim, {
+        engine: engineOverride,
+        maxSources: maxSourcesOverride,
+      });
+      row.engine = result.engine;
       row.predicted = result.verdict;
+      if (result.verifier) row.nliScores = result.verifier.scores;
       row.contextDocIds = [...new Set(result.sources.map((s) => s.docId))];
       row.citedDocIds = [
         ...new Set(result.sources.filter((s) => s.cited).map((s) => s.docId)),
@@ -247,7 +314,7 @@ try {
         relation: source.relation,
         finding: source.finding,
       }));
-      row.llmCalled = result.llm !== null;
+      row.llmCalled = result.llm !== null || result.verifier !== null;
       row.promptTokens = result.llm?.promptTokens ?? 0;
       row.completionTokens = result.llm?.completionTokens ?? 0;
       row.truncated = result.llm?.truncated ?? false;
@@ -264,7 +331,7 @@ try {
   }
 
   const summary = summarize(rows);
-  const summaryFile = resolve(outDir, `rag-${split}-summary.json`);
+  const summaryFile = resolve(outDir, `${split}-${tag}.summary.json`);
   await writeFile(summaryFile, JSON.stringify(summary, null, 2) + '\n');
   console.log(JSON.stringify(summary, null, 2));
   console.log(`\nWrote ${rowsFile}\nWrote ${summaryFile}`);

@@ -1,5 +1,6 @@
 import type { ContextSource } from './rag.context.js';
 import type { Judgment, Relation } from './rag.prompt.js';
+import type { AbstractScores } from '../verifier/verifier.client.js';
 
 /** The answer of the system for a claim, in SciFact's terms. */
 export type Verdict = 'SUPPORT' | 'CONTRADICT' | 'NOT_ENOUGH_INFO';
@@ -8,6 +9,11 @@ export interface JudgedSource {
   ref: number;
   relation: Relation;
   finding: string;
+  /**
+   * How sure the judge is (NLI engine only). When present, a conflict between
+   * abstracts is decided by the surest one instead of the best-ranked one.
+   */
+  score?: number;
 }
 
 /**
@@ -42,7 +48,7 @@ export function judgeSources(
 export function deriveVerdict(judged: JudgedSource[]): Verdict {
   const decisive = judged
     .filter((source) => source.relation !== 'NOT_ENOUGH_INFO')
-    .sort((a, b) => a.ref - b.ref);
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.ref - b.ref);
   if (decisive.length === 0) return 'NOT_ENOUGH_INFO';
   return decisive[0].relation === 'SUPPORTS' ? 'SUPPORT' : 'CONTRADICT';
 }
@@ -97,4 +103,64 @@ export function explainVerdict(
     (finding && finding.toLowerCase() !== 'none' ? `: ${finding}.` : '.') +
     conflict
   );
+}
+
+export interface NliThresholds {
+  support: number;
+  contradict: number;
+  /**
+   * An abstract less similar to the claim than this cannot be evidence. NLI
+   * reads "contradiction" into a sentence about a neighbouring question (other
+   * population, other outcome); such abstracts are also less similar to the
+   * claim, which this gate uses (tuned on train, see the report).
+   */
+  minSimilarity: number;
+}
+
+/**
+ * Turns the NLI scores of one abstract into a relation.
+ *
+ * The abstract is judged by its single most decisive sentence: SciFact's
+ * evidence is usually one or two "rationale" sentences, and the rest of an
+ * abstract (methods, background) is neutral to the claim. A sentence must be
+ * sure enough (threshold) to count; when both kinds pass, the surer one wins.
+ */
+export function judgeByNli(
+  scores: AbstractScores,
+  thresholds: NliThresholds,
+  similarity: number,
+): JudgedSource {
+  if (similarity < thresholds.minSimilarity) {
+    return {
+      ref: scores.ref,
+      relation: 'NOT_ENOUGH_INFO',
+      finding: '',
+      score: Math.max(scores.entailment, scores.contradiction),
+    };
+  }
+  const supports = scores.entailment >= thresholds.support;
+  const contradicts = scores.contradiction >= thresholds.contradict;
+  const best = Math.max(scores.entailment, scores.contradiction);
+  if (supports && (!contradicts || scores.entailment >= scores.contradiction)) {
+    return {
+      ref: scores.ref,
+      relation: 'SUPPORTS',
+      finding: scores.supportSentence,
+      score: scores.entailment,
+    };
+  }
+  if (contradicts) {
+    return {
+      ref: scores.ref,
+      relation: 'CONTRADICTS',
+      finding: scores.contradictSentence,
+      score: scores.contradiction,
+    };
+  }
+  return {
+    ref: scores.ref,
+    relation: 'NOT_ENOUGH_INFO',
+    finding: '',
+    score: best,
+  };
 }

@@ -4,7 +4,8 @@ import type { Env } from '../config/env.js';
 import { LlmClient } from '../llm/llm.client.js';
 import { ProviderError } from '../providers/openai-compatible.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
-import { selectContext } from './rag.context.js';
+import { VerifierClient } from '../verifier/verifier.client.js';
+import { selectContext, type ContextSource } from './rag.context.js';
 import {
   buildUserPrompt,
   contextTokenBudget,
@@ -17,7 +18,10 @@ import {
   deriveVerdict,
   explainVerdict,
   isCited,
+  judgeByNli,
   judgeSources,
+  type JudgedSource,
+  type NliThresholds,
   type Verdict,
 } from './rag.verdict.js';
 
@@ -37,8 +41,18 @@ export interface CheckedSource {
   text: string;
 }
 
+export type VerdictEngine = Env['VERDICT_ENGINE'];
+
+/** Per-call overrides, used by the evaluation to vary the conditions. */
+export interface CheckOptions {
+  engine?: VerdictEngine;
+  maxSources?: number;
+}
+
 export interface ClaimCheck {
   claim: string;
+  /** Which judge produced the verdict. */
+  engine: VerdictEngine;
   verdict: Verdict;
   explanation: string;
   sources: CheckedSource[];
@@ -57,6 +71,14 @@ export interface ClaimCheck {
     completionTokens: number;
     truncated: boolean;
   } | null;
+  /** Null unless the NLI engine judged the abstracts. */
+  verifier: {
+    model: string;
+    /** Sentence-claim pairs scored. */
+    pairs: number;
+    scores: { ref: number; entailment: number; contradiction: number }[];
+  } | null;
+  /** `llm` is the time spent by whichever judge ran. */
   timingsMs: { retrieval: number; llm: number; total: number };
 }
 
@@ -71,19 +93,29 @@ const NOTHING_RELEVANT =
 export class RagService {
   private readonly minSimilarity: number;
   private readonly maxSources: number;
+  private readonly engine: VerdictEngine;
+  private readonly nliThresholds: NliThresholds;
 
   constructor(
     private readonly retrieval: RetrievalService,
     private readonly llm: LlmClient,
+    private readonly verifier: VerifierClient,
     config: ConfigService<Env, true>,
   ) {
+    this.engine = config.get('VERDICT_ENGINE', { infer: true });
+    this.nliThresholds = {
+      support: config.get('VERIFIER_SUPPORT_THRESHOLD', { infer: true }),
+      contradict: config.get('VERIFIER_CONTRADICT_THRESHOLD', { infer: true }),
+      minSimilarity: config.get('VERIFIER_MIN_SIMILARITY', { infer: true }),
+    };
     this.minSimilarity = config.get('RETRIEVAL_MIN_SIMILARITY', {
       infer: true,
     });
     this.maxSources = config.get('RAG_MAX_SOURCES', { infer: true });
   }
 
-  async check(claim: string): Promise<ClaimCheck> {
+  async check(claim: string, options: CheckOptions = {}): Promise<ClaimCheck> {
+    const engine = options.engine ?? this.engine;
     const startedAt = performance.now();
 
     const candidates = await this.retrieval.search(claim);
@@ -97,11 +129,12 @@ export class RagService {
     const context = selectContext(candidates, {
       minSimilarity: this.minSimilarity,
       tokenBudget,
-      maxSources: this.maxSources,
+      maxSources: options.maxSources ?? this.maxSources,
     });
 
     const base = {
       claim,
+      engine,
       retrieval: {
         candidates: candidates.length,
         belowThreshold: context.belowThreshold,
@@ -128,7 +161,46 @@ export class RagService {
         explanation: NOTHING_RELEVANT,
         sources: [],
         llm: null,
+        verifier: null,
         timingsMs: timings(0),
+      };
+    }
+
+    if (engine === 'nli') {
+      const result = await this.verifier.verify(
+        claim,
+        context.sources.map((source) => ({
+          ref: source.ref,
+          title: source.title,
+          // `content` is "title\ntext"; the verifier needs only the text.
+          text: source.content.slice(source.content.indexOf('\n') + 1),
+        })),
+      );
+      const judged: JudgedSource[] = context.sources.map((source) => {
+        const scores = result.abstracts.find((a) => a.ref === source.ref);
+        return scores
+          ? judgeByNli(scores, this.nliThresholds, source.similarity)
+          : { ref: source.ref, relation: 'NOT_ENOUGH_INFO', finding: '' };
+      });
+      const verdict = deriveVerdict(judged);
+      return {
+        ...base,
+        verdict,
+        explanation: explainVerdict(verdict, judged),
+        sources: this.describe(context.sources, judged, verdict),
+        llm: null,
+        verifier: {
+          model: result.model,
+          pairs: result.pairs,
+          scores: result.abstracts.map(
+            ({ ref, entailment, contradiction }) => ({
+              ref,
+              entailment,
+              contradiction,
+            }),
+          ),
+        },
+        timingsMs: timings(performance.now() - retrievedAt),
       };
     }
 
@@ -166,8 +238,27 @@ export class RagService {
         completionTokens: completion.completionTokens,
         truncated: completion.finishReason === 'length',
       },
+      verifier: null,
       timingsMs: timings(llmMs),
     };
+  }
+
+  private describe(
+    sources: ContextSource[],
+    judged: JudgedSource[],
+    verdict: Verdict,
+  ): CheckedSource[] {
+    return sources.map((source, index) => ({
+      ref: source.ref,
+      docId: source.docId,
+      title: source.title,
+      similarity: Number(source.similarity.toFixed(3)),
+      relation: judged[index].relation,
+      finding: judged[index].finding,
+      cited: isCited(judged[index].relation, verdict),
+      // `content` is "title\ntext": the title is returned separately.
+      text: source.content.slice(source.content.indexOf('\n') + 1),
+    }));
   }
 
   private parse(content: string) {

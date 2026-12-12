@@ -15,3 +15,7 @@ data/raw/
 
 # agent tooling installed by the Nest CLI (re-create with `npx @nestjs/skills add --agent all`)
 .agents/
+
+# Python verifier (Module 4)
+verifier/.venv/
+__pycache__/
